@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.64.3
+// @version      6.64.4
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.64.3';
+    const VERSION = '6.64.4';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -5506,7 +5506,12 @@
         // Bloecke zu 5-8 Kaeufen, dazwischen 12-30 s, nach jedem Block 1-3 min Pause.
         // Bieten: hoechstens 30 Suchen je Lauf, nur Auktionen mit 1-15 min Restzeit.
         const LIMITS = { perRun: 30, perDay: 60, blockMin: 5, blockMax: 8, gapMin: 12000, gapMax: 30000, pauseMin: 60000, pauseMax: 180000, searchesPerCard: 2,
-                         bidSearchMax: 40, bidMinLeftS: 60, bidMaxLeftS: 900 };
+                         bidSearchMax: 40, bidMinLeftS: 60, bidMaxLeftS: 900,
+                         // v6.64.4 (Rasmus 30.11.: "immer nur exakt der gleiche", "wir bieten etwas zu langsam ... so bekomm ich niemanden"):
+                         // je Spieler hoechstens bidPerPlayer Gebote je Suche, nach bidMissMax Fehlversuchen (461) weiter zum naechsten;
+                         // Takt beim Bieten 5-11 s (vorher 12-30 s), nach einem 461 2-4 s, Pause nach 5-8 Geboten 20-45 s (vorher 1-3 min)
+                         bidPerPlayer: 2, bidMissMax: 2, bidGapMin: 5000, bidGapMax: 11000, bidLookMin: 1500, bidLookMax: 3500,
+                         bidMissGapMin: 2000, bidMissGapMax: 4000, bidPauseMin: 20000, bidPauseMax: 45000 };
         // Nur Karten, deren Kurs hoechstens so viel schlechter ist als der beste (1.10 = +10 %).
         const BAND = 1.10;
         const BUDGETS = [10000, 25000, 50000, 100000];
@@ -5629,6 +5634,22 @@
             });
             return { players: out, next: json && Number(json.next) > 0 ? Number(json.next) : null, total: json && Number(json.total) || null };
         }
+        /**
+         * v6.64.4 Streuung (Rasmus 30.11.: "der bei futbin oder fut.gg ganz oben als guenstigster angezeigt wird, wird am
+         * meisten gesucht ... nach dem 3. oder 4. besten suchen"): Reihenfolge der Spieler eines Ratings (Eingang: nach
+         * Preis aufsteigend). Zuerst Platz 3-10 gemischt, dann die zwei guenstigsten, dann der Rest gemischt. Jeder
+         * Spieler kommt genau einmal vor. rnd() in [0, 1).
+         */
+        function spread(players, rnd) {
+            const list = (Array.isArray(players) ? players : []).slice();
+            const r = typeof rnd === 'function' ? rnd : Math.random;
+            const mix = function (a) {
+                for (let i = a.length - 1; i > 0; i--) { const j = Math.min(i, Math.floor(Math.max(0, r()) * (i + 1))); const t = a[i]; a[i] = a[j]; a[j] = t; }
+                return a;
+            };
+            if (list.length < 3) return list;
+            return mix(list.slice(2, 10)).concat(list.slice(0, 2), mix(list.slice(10)));
+        }
         /** v6.64.0: wie viele Karten der Lauf hoechstens nimmt: Budget / Hoechstpreis, verfuegbare Spieler, Tageslimit. */
         function maxCards(budget, max, available, roomN) {
             const b = Math.floor(Number(budget) || 0), m = Math.floor(Number(max) || 0);
@@ -5705,7 +5726,7 @@
             return Number.isFinite(n) && n >= 1000 && n <= 2000000 ? n : null;
         }
         return { FALLBACK: FALLBACK, LIMITS: LIMITS, BAND: BAND, LIVE_SLACK: LIVE_SLACK, BUDGETS: BUDGETS, BID_PCTS: BID_PCTS, table: table, ranked: ranked, pick: pick,
-                 bidCap: bidCap, refRatio: refRatio, liveOk: liveOk, probeRatings: probeRatings, pickRatings: pickRatings, maxCards: maxCards, parseFutggPlayers: parseFutggPlayers, breakAfter: breakAfter, bidState: bidState, bidAmount: bidAmount, blocks: blocks, dayPrune: dayPrune, room: room, budget: budget };
+                 bidCap: bidCap, refRatio: refRatio, liveOk: liveOk, probeRatings: probeRatings, pickRatings: pickRatings, maxCards: maxCards, parseFutggPlayers: parseFutggPlayers, spread: spread, breakAfter: breakAfter, bidState: bidState, bidAmount: bidAmount, blocks: blocks, dayPrune: dayPrune, room: room, budget: budget };
     })();
     // [SCOREBUY-END]
     // ========================================================================
@@ -22313,6 +22334,14 @@ const HybridSbcEa = (() => {
     const SCORE_BUY_KEEP_DAYS = 14;
     const SCORE_BUY_TTL_MS = 10 * 60000;
     let scoreBuyBusy = false, scoreBuyCancel = false, scoreBuyLast = null;
+    // v6.64.4: Ergebnis des letzten Laufs - steht UEBER der Auswahl, damit man direkt mit anderem Rating/Budget weitermachen kann
+    let scoreBuyHead = '';
+    function scoreBuyDone(html) {
+        const box = scoreBuyBox();
+        scoreBuyHead = html || '';
+        if (scoreBuyLast && scoreBuyLast.market && scoreBuyLast.market.length && ownPersonaId() === scoreBuyLast.persona) scoreBuyRender();
+        else if (box) scoreBuyShow(box).innerHTML = scoreBuyHead;
+    }
     function scoreBuyBox() { return document.getElementById('sbc-opt-scorebuy-result'); }
     // v6.62.1: Ergebnisfelder sind nur mit .show sichtbar (.sbc-opt-result) - in v6.62.0 fehlte das, der Knopf wirkte tot.
     function scoreBuyShow(el) { if (el) el.classList.add('show'); return el; }
@@ -22386,7 +22415,10 @@ const HybridSbcEa = (() => {
             const cands = all.filter(c => t.table[c.rating] > 0 && !owned.has(c.id) && !owned.has(c.id & 0xFFFFFF));
             scoreBuyLast = { persona: persona, at: Date.now(), platform: platform, table: t.table, source: t.source, cands: cands, stamp: Date.now() + ':' + Math.random(),
                              all: all.filter(c => t.table[c.rating] > 0), owned: owned, year: year, lists: {} };
+            const prevSel = { rating: scoreSel.rating, max: scoreSel.max };
             await scoreMarketCheck(scoreBuyLast, box); // v6.64.0: echte Sofortkauf-Preise der aussichtsreichsten Ratings
+            // v6.64.4: "Preise neu messen" behaelt Rating und Hoechstpreis, wenn das Rating noch unter den dreien ist
+            if (prevSel.rating != null && prevSel.max > 0 && (scoreBuyLast.market || []).some(x => x.rating === prevSel.rating)) { scoreSel.rating = prevSel.rating; scoreSel.max = prevSel.max; }
             Object.assign(diag, { candidates: all.length, usable: cands.length, table: t.table, source: t.source,
                                   ratios: PointsBuyCore.ratios(cands, t.table).map(x => ({ rating: x.rating, score: x.score, cheapest: x.cheapest, perPoint: Math.round(x.perPoint * 100) / 100 })) });
             scoreBuyRender();
@@ -22406,7 +22438,7 @@ const HybridSbcEa = (() => {
      * guenstigsten Ratings -> Nutzer waehlt Rating, Hoechstpreis je Spieler, Budget, Bieten/Sofortkauf -> Lauf.
      * fut.gg liefert nur noch die Spielerliste je Rating.
      */
-    const SCORE_MARKET_TTL_MS = 15 * 60000;
+    const SCORE_MARKET_TTL_MS = 45 * 60000; // v6.64.4: 45 statt 15 min - nach einem Lauf (Auktionen laufen bis 15 min) direkt weitermachen; den Preis setzt der Nutzer
     const scoreSel = { rating: null, max: null }; // Auswahl der laufenden Ansicht (nicht gemerkt - der Markt aendert sich)
     async function scoreMarketCheck(last, box) {
         const L = ScoreBuyCore.LIMITS;
@@ -22488,9 +22520,9 @@ const HybridSbcEa = (() => {
         if (!box || !last) return;
         const fmt = n => Number(n).toLocaleString('de-DE');
         const mode = scoreMode(), budget = scoreBudget();
-        let h = '';
+        let h = scoreBuyHead || '';
         if (!last.market || !last.market.length) {
-            h = '<div class="sbc-opt-dim">Kein Marktpreis messbar' + (last.marketError ? ': ' + escapeHtml(last.marketError) : '') + '. Später „Item Score kaufen“ erneut tippen.</div>';
+            h += '<div class="sbc-opt-dim">Kein Marktpreis messbar' + (last.marketError ? ': ' + escapeHtml(last.marketError) : '') + '. Später „Item Score kaufen“ erneut tippen.</div>';
         } else {
             h += '<div class="sbc-opt-head"><span>Günstigste Ratings am Markt</span><span class="count">' + (function () { const d = new Date(last.marketAt); return 'Stand ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); })() + '</span></div>' +
                 last.market.map(x => '<button type="button" class="sbc-opt-btn ghost' + (x.rating === scoreSel.rating ? ' on' : '') + '" data-rating="' + x.rating + '" aria-pressed="' + (x.rating === scoreSel.rating) + '"><span>' +
@@ -22512,6 +22544,7 @@ const HybridSbcEa = (() => {
                 if (n > 0) h += '<button type="button" class="sbc-opt-btn primary" id="sbc-opt-scorebuy-go"><span>' + (mode === 'bieten' ? 'Auf ' + row.rating + 'er bieten (je bis ' + fmt(max) + ') …' : row.rating + 'er kaufen (je bis ' + fmt(max) + ') …') + '</span></button>';
             }
         }
+        if (last.market && last.market.length) h += '<button type="button" class="sbc-opt-btn link" id="sbc-opt-scorebuy-refresh"><span>Preise neu messen</span></button>';
         const open = scoreBidsLoad(last.persona);
         if (open.length) h += '<button type="button" class="sbc-opt-btn ghost" id="sbc-opt-scorebuy-collect"><span>Gebote prüfen und Gewonnene abholen (' + open.length + ')</span></button>';
         scoreBuyShow(box).innerHTML = h;
@@ -22532,6 +22565,8 @@ const HybridSbcEa = (() => {
         if (go) go.addEventListener('click', () => (scoreMode() === 'bieten' ? onScoreBidGo() : onScoreBuyGo()));
         const col = document.getElementById('sbc-opt-scorebuy-collect');
         if (col) col.addEventListener('click', () => { void onScoreBidCollect(); });
+        const rf = document.getElementById('sbc-opt-scorebuy-refresh');
+        if (rf) rf.addEventListener('click', () => { void onScoreBuyClick(); });
     }
     /** Gemeinsame Vorpruefung beider Laeufe: Auswahl, Hoechstpreis (Stufe), Budget, Spielerliste. Liefert den Lauf-Plan oder null. */
     function scoreRunPlan(box) {
@@ -22539,7 +22574,7 @@ const HybridSbcEa = (() => {
         if (scoreBuyBusy || buyBusy || pointsBuyBusy || (typeof bidHelperIsBusy === 'function' && bidHelperIsBusy())) { toast('Es läuft schon ein Kauf.', 'warn'); return null; }
         if (!last || !last.marketAt || Date.now() - last.marketAt > SCORE_MARKET_TTL_MS || ownPersonaId() !== last.persona) {
             scoreBuyLast = null;
-            if (box) scoreBuyShow(box).innerHTML = '<div class="sbc-opt-dim">Der Marktcheck ist älter als 15 Minuten oder der Account hat gewechselt – bitte „Item Score kaufen“ neu tippen.</div>';
+            if (box) scoreBuyShow(box).innerHTML = '<div class="sbc-opt-dim">Der Marktcheck ist älter als 45 Minuten oder der Account hat gewechselt – bitte „Item Score kaufen“ neu tippen.</div>';
             return null;
         }
         const row = scoreSelRow(last);
@@ -22572,13 +22607,13 @@ const HybridSbcEa = (() => {
                 title: 'Bis zu ' + n + ' ' + row.rating + 'er kaufen, je höchstens ' + fmtCoins(max) + '?',
                 facts: [['Höchstens', fmtCoins(cap)], ['Je Punkt', scorePP(max, row.score) + ' Coins'], coins != null ? ['Kontostand', fmtCoins(coins)] : null].filter(Boolean),
                 warns: [coins != null && coins < cap ? 'Der Kontostand reicht nicht für alle – gekauft wird, so weit er reicht' : null, max > row.live ? 'Höchstpreis liegt über dem Marktpreis (' + fmtCoins(row.live) + ')' : null].filter(Boolean),
-                details: { label: 'Spieler (der Reihe nach)', lines: rp.players.map(x => x.rating + ' ' + x.name) },
+                details: { label: 'Spieler (gestreut, nicht nur der günstigste)', lines: rp.players.map(x => x.rating + ' ' + x.name) },
                 text: 'Je Spieler das günstigste Sofortkauf-Angebot bis ' + fmtCoins(max) + ', ohne Angebot geht es zum nächsten Spieler. Langsam: 12–30 s je Karte, nach 5–8 Käufen 1–3 min Pause. Automatisches Kaufen verstößt gegen EAs Regeln – ein Restrisiko bleibt.',
                 yes: { label: 'Ja, langsam kaufen' }, timeoutMs: 3 * 60 * 1000
             }, () => ownPersonaId() + '|' + (scoreBuyLast && scoreBuyLast.stamp) + '|' + scoreSel.rating + '|' + scoreSel.max);
         } catch (e) { ok = false; }
         if (!ok || !scoreBuyLast || scoreBuyLast.stamp !== stamp || ownPersonaId() !== persona) { scoreBuyBusy = false; return; }
-        scoreBuyCancel = false;
+        scoreBuyCancel = false; scoreBuyHead = '';
         const diag = STATE.diag.scoreBuy || (STATE.diag.scoreBuy = {});
         diag.run = { at: Date.now(), mode: 'kaufen', rating: row.rating, max: max, want: n, budget: rp.budget, blocks: [], bought: 0, spent: 0, gotPoints: 0, stopped: null };
         const run = diag.run;
@@ -22594,7 +22629,7 @@ const HybridSbcEa = (() => {
         try {
             let k = 0, bi = 0;
             const seq = []; // v6.64.2: Duplikate erlaubt - Spielerliste wird wiederholt durchlaufen
-            for (let r2 = 0; seq.length < n * 3 && rp.players.length && r2 < 30; r2++) rp.players.forEach(x => seq.push(x));
+            for (let r2 = 0; seq.length < n * 3 && rp.players.length && r2 < 30; r2++) ScoreBuyCore.spread(rp.players).forEach(x => seq.push(x)); // v6.64.4: gestreut statt immer beim Guenstigsten beginnen
             while (k < seq.length && run.bought < n) {
                 if (scoreBuyCancel) { run.stopped = 'auf Wunsch gestoppt'; break; }
                 if (ownPersonaId() !== persona) { run.stopped = 'Account gewechselt'; break; }
@@ -22632,19 +22667,19 @@ const HybridSbcEa = (() => {
             run.stopped = String(e && e.message || e);
             reportError('Item Score kaufen', e);
         } finally {
-            scoreBuyBusy = false; scoreBuyLast = null;
-            if (box) scoreBuyShow(box).innerHTML = blockHtml + '<div class="sbc-opt-summary">Gekauft: ' + run.bought + ' × ' + row.rating + 'er = ' + fmt(run.gotPoints) + ' Punkte für ' + fmtCoins(run.spent) +
+            scoreBuyBusy = false; // v6.64.4: scoreBuyLast bleibt - die Auswahl steht danach wieder da
+            scoreBuyDone(blockHtml + '<div class="sbc-opt-summary">Gekauft: ' + run.bought + ' × ' + row.rating + 'er = ' + fmt(run.gotPoints) + ' Punkte für ' + fmtCoins(run.spent) +
                 (run.gotPoints ? ' (' + (run.spent / run.gotPoints).toFixed(2).replace('.', ',') + ' je Punkt)' : '') + '.</div>' +
                 (run.stopped ? '<div class="sbc-opt-dim">Gestoppt: ' + escapeHtml(run.stopped) + '</div>' : '') +
                 '<div class="sbc-opt-dim">Die Karten liegen im Verein und zählen bei „Karten auswählen“ einer Punkte-SBC 14 Tage lang wie Storage.' +
-                (run.bought < n ? ' Für weitere „Item Score kaufen“ erneut tippen.' : '') + '</div>';
+                '</div>');
             toast('Item Score: ' + run.bought + ' × ' + row.rating + 'er, ' + fmt(run.gotPoints) + ' Punkte für ' + fmtCoins(run.spent) + (run.stopped ? ' – gestoppt: ' + run.stopped : ''), run.stopped ? 'warn' : 'ok');
         }
     }
     /** Pause zwischen zwei Bloecken (1-3 min), abbrechbar, mit Countdown. */
-    async function scorePause(stop, show) {
+    async function scorePause(stop, show, min, max) {
         const L = ScoreBuyCore.LIMITS;
-        const until = Date.now() + randomBetween(L.pauseMin, L.pauseMax);
+        const until = Date.now() + randomBetween(min > 0 ? min : L.pauseMin, max > 0 ? max : L.pauseMax);
         while (Date.now() < until && !stop()) {
             show('Pause wie ein Mensch: weiter in ' + Math.ceil((until - Date.now()) / 1000) + ' s');
             await futbinSleep(Math.min(5000, Math.max(200, until - Date.now())));
@@ -22673,37 +22708,43 @@ const HybridSbcEa = (() => {
                 title: 'Auf bis zu ' + n + ' ' + row.rating + 'er bieten, je höchstens ' + fmtCoins(max) + '?',
                 facts: [['Höchstens zusammen', fmtCoins(Math.min(budget, n * max))], ['Je Punkt', scorePP(max, row.score) + ' Coins'], coins != null ? ['Kontostand', fmtCoins(coins)] : null].filter(Boolean),
                 warns: [coins != null && coins < n * max ? 'Der Kontostand reicht nicht für alle Gebote – geboten wird, so weit er reicht' : null, max > row.live ? 'Höchstgebot liegt über dem Marktpreis (' + fmtCoins(row.live) + ')' : null].filter(Boolean),
-                details: { label: 'Spieler (der Reihe nach)', lines: rp.players.map(x => x.rating + ' ' + x.name) },
-                text: 'Je Spieler eine Auktionssuche, dann Gebote von ' + fmtCoins(max) + ' auf alle passenden Auktionen (Duplikate erlaubt) – nur auf Auktionen, die in 1–15 min enden; ein Sofortkauf bis ' + fmtCoins(max) + ' wird genommen. 12–30 s zwischen den Schritten, Pausen nach 5–8 Geboten. Danach wartet PitTools auf das Ende und holt die Gewonnenen in den Verein. Automatisches Bieten verstößt gegen EAs Regeln – ein Restrisiko bleibt.',
+                details: { label: 'Spieler (gestreut, nicht nur der günstigste)', lines: rp.players.map(x => x.rating + ' ' + x.name) },
+                text: 'Je Spieler eine Auktionssuche, dann Gebote von ' + fmtCoins(max) + ' auf alle passenden Auktionen (Duplikate erlaubt) – nur auf Auktionen, die in 1–15 min enden; ein Sofortkauf bis ' + fmtCoins(max) + ' wird genommen. Gestreut: je Spieler höchstens 2 Gebote, dann der nächste. 5–11 s zwischen den Geboten, kurze Pause nach 5–8 Geboten. Danach wartet PitTools auf das Ende und holt die Gewonnenen in den Verein. Automatisches Bieten verstößt gegen EAs Regeln – ein Restrisiko bleibt.',
                 yes: { label: 'Ja, langsam bieten' }, timeoutMs: 3 * 60 * 1000
             }, () => ownPersonaId() + '|' + (scoreBuyLast && scoreBuyLast.stamp) + '|' + scoreSel.rating + '|' + scoreSel.max);
         } catch (e) { ok = false; }
         if (!ok || !scoreBuyLast || scoreBuyLast.stamp !== stamp || ownPersonaId() !== persona) { scoreBuyBusy = false; return; }
-        scoreBuyCancel = false;
+        scoreBuyCancel = false; scoreBuyHead = '';
         const diag = STATE.diag.scoreBuy || (STATE.diag.scoreBuy = {});
         const run = diag.run = { at: Date.now(), mode: 'bieten', rating: row.rating, max: max, want: n, budget: budget, searches: 0, bids: 0, committed: 0, buyNow: 0, noAuction: 0, stopped: null, steps: [] };
         const lines = [];
-        let status = '';
+        let status = '', waiting = false, skipWait = false;
         const render = () => {
             if (!box) return;
             scoreBuyShow(box).innerHTML = '<div class="sbc-opt-summary">Bieten auf ' + row.rating + 'er (je bis ' + fmtCoins(max) + '): ' + run.bids + ' von ' + n + ' Geboten · ' + fmtCoins(run.committed) + ' gebunden · ' + run.searches + ' Suchen</div>' +
                 (status ? '<div class="sbc-opt-dim">' + escapeHtml(status) + '</div>' : '') + lines.slice(-12).map(l => '<div>' + l + '</div>').join('') +
-                '<button type="button" class="sbc-opt-btn ghost" id="sbc-opt-scorebuy-stop"' + (scoreBuyCancel ? ' disabled' : '') + '><span>Stopp – keine weiteren Gebote</span></button>';
+                (waiting ? '<button type="button" class="sbc-opt-btn ghost" id="sbc-opt-scorebuy-skip"><span>Nicht warten – neu auswählen</span></button>'
+                    : '<button type="button" class="sbc-opt-btn ghost" id="sbc-opt-scorebuy-stop"' + (scoreBuyCancel ? ' disabled' : '') + '><span>Stopp – keine weiteren Gebote</span></button>');
             const st = document.getElementById('sbc-opt-scorebuy-stop');
             if (st) st.addEventListener('click', () => { scoreBuyCancel = true; st.disabled = true; });
+            const sk = document.getElementById('sbc-opt-scorebuy-skip');
+            if (sk) sk.addEventListener('click', () => { skipWait = true; sk.disabled = true; });
         };
         const tiers = eaPriceTiers();
         const h = { minFor: a => bidMinFor(a, tiers), roundDown: v => bidRoundDown(v, tiers), onGrid: v => bidOnGrid(v, tiers) };
         const placed = scoreBidsLoad(persona);
         let sinceBreak = 0, breakAt = ScoreBuyCore.breakAfter();
         try {
-            for (let i = 0; i < rp.players.length; i++) {
+            // v6.64.4 Streuung: nicht beim Guenstigsten beginnen (den suchen alle), je Spieler hoechstens bidPerPlayer Gebote;
+            // reicht ein Durchgang nicht, ein zweiter in neuer Reihenfolge (Suchgrenze je Lauf gilt)
+            const order = ScoreBuyCore.spread(rp.players).concat(ScoreBuyCore.spread(rp.players));
+            for (let i = 0; i < order.length; i++) {
                 if (scoreBuyCancel) { run.stopped = 'auf Wunsch gestoppt'; break; }
                 if (ownPersonaId() !== persona) { run.stopped = 'Account gewechselt'; break; }
                 if (!sessionReady()) { run.stopped = 'EA-Sitzung weg'; break; }
                 if (run.bids >= n || run.committed + max > budget) break;
                 if (run.searches >= L.bidSearchMax) { run.stopped = 'Suchgrenze je Lauf (' + L.bidSearchMax + ') erreicht'; break; }
-                const c = rp.players[i];
+                const c = order[i];
                 const cn = userCoins();
                 if (cn != null && cn < max) { run.stopped = 'Kontostand reicht nicht mehr'; break; }
                 status = 'Suche Auktionen: ' + c.rating + ' ' + c.name + ' (bis ' + fmtCoins(max) + ') …'; render();
@@ -22727,22 +22768,24 @@ const HybridSbcEa = (() => {
                     run.noAuction++; step.status = 'keine passende Auktion';
                     lines.push('– ' + escapeHtml(c.rating + ' ' + c.name) + ': keine Auktion bis ' + fmtCoins(max) + ', die bald endet.');
                     render();
-                    await futbinSleep(randomBetween(L.gapMin, L.gapMax));
+                    await futbinSleep(randomBetween(L.bidGapMin, L.bidGapMax));
                     continue;
                 }
+                let miss = 0;
                 for (let j = 0; j < fits.length; j++) {
                     const pick = fits[j].a, amt = fits[j].amt;
                     if (run.bids >= n || run.committed + amt.amount > budget) break;
+                    if (step.bids >= L.bidPerPlayer || miss >= L.bidMissMax) break; // v6.64.4: streuen - weiter zum naechsten Spieler
                     if (scoreBuyCancel || ownPersonaId() !== persona) { run.stopped = scoreBuyCancel ? 'auf Wunsch gestoppt' : 'Account gewechselt'; break; }
                     const cn2 = userCoins();
                     if (cn2 != null && cn2 < amt.amount) { run.stopped = 'Kontostand reicht nicht mehr'; break; }
-                    await futbinSleep(randomBetween(2500, 6000)); // wie ein Mensch: erst ansehen, dann bieten
+                    await futbinSleep(randomBetween(L.bidLookMin, L.bidLookMax)); // wie ein Mensch: erst ansehen, dann bieten
                     if (!(amt.amount > 0) || amt.amount > max || run.committed + amt.amount > budget) break;
                     let resp = null;
                     try { resp = await apiPut('trade/' + pick.tradeId + '/bid', { bid: amt.amount }, 2); } // kein 401-Retry (wie bidPutCapped)
                     catch (e) {
                         const st = httpStatusOf(e);
-                        if (st === 461) { lines.push('– ' + escapeHtml(c.name) + ': eine Auktion schon überboten oder vorbei.'); render(); await futbinSleep(randomBetween(L.gapMin, L.gapMax)); continue; }
+                        if (st === 461) { lines.push('– ' + escapeHtml(c.name) + ': eine Auktion schon überboten oder vorbei.'); render(); miss++; await futbinSleep(randomBetween(L.bidMissGapMin, L.bidMissGapMax)); continue; }
                         run.stopped = isSessionExpired(st) ? 'EA-Sitzung abgelaufen – im Spiel einmal navigieren, dann erneut.' : 'Gebot abgelehnt (HTTP ' + (st || '?') + ') – Lauf gestoppt';
                         break;
                     }
@@ -22754,8 +22797,8 @@ const HybridSbcEa = (() => {
                     lines.push('✓ ' + escapeHtml(c.rating + ' ' + c.name) + ': ' + (amt.buyNow ? 'Sofortkauf ' : 'Gebot ') + fmtCoins(amt.amount) + (amt.buyNow ? '' : ' · endet in ' + Math.ceil((Number(pick.expires) || 0) / 60) + ' min'));
                     render();
                     sinceBreak++;
-                    if (sinceBreak >= breakAt && run.bids < n) { sinceBreak = 0; breakAt = ScoreBuyCore.breakAfter(); await scorePause(() => scoreBuyCancel || ownPersonaId() !== persona, t => { status = t; render(); }); }
-                    else await futbinSleep(randomBetween(L.gapMin, L.gapMax));
+                    if (sinceBreak >= breakAt && run.bids < n) { sinceBreak = 0; breakAt = ScoreBuyCore.breakAfter(); await scorePause(() => scoreBuyCancel || ownPersonaId() !== persona, t => { status = t; render(); }, L.bidPauseMin, L.bidPauseMax); }
+                    else await futbinSleep(randomBetween(L.bidGapMin, L.bidGapMax));
                 }
                 if (run.stopped) break;
             }
@@ -22763,29 +22806,31 @@ const HybridSbcEa = (() => {
             // Auf das Ende der letzten Auktion warten, dann abholen (Stopp-Knopf beendet nur das Bieten).
             const mine = scoreBidsLoad(persona);
             const until = mine.reduce((m, x) => Math.max(m, Number(x.until) || 0), 0);
-            while (mine.length && Date.now() < until && ownPersonaId() === persona) {
-                status = 'Warte auf das Ende der Auktionen: noch ' + Math.ceil((until - Date.now()) / 1000) + ' s (du kannst die Seite offen lassen oder später „Gebote prüfen“ tippen)';
+            waiting = true; // v6.64.4: Warten ist abbrechbar ("Nicht warten") - die Gebote bleiben gemerkt, "Gebote prüfen" holt sie später
+            while (mine.length && Date.now() < until && ownPersonaId() === persona && !skipWait) {
+                status = 'Warte auf das Ende der Auktionen: noch ' + Math.ceil((until - Date.now()) / 1000) + ' s (oder „Nicht warten“ und später „Gebote prüfen“ tippen)';
                 render();
-                await futbinSleep(Math.min(10000, Math.max(500, until - Date.now())));
+                await futbinSleep(Math.min(skipWait ? 200 : 1000, Math.max(200, until - Date.now())));
             }
         } catch (e) {
             run.stopped = String(e && e.message || e);
             reportError('Item Score bieten', e);
         } finally {
-            scoreBuyBusy = false; scoreBuyLast = null;
+            scoreBuyBusy = false; // v6.64.4: scoreBuyLast bleibt - die Auswahl steht danach wieder da
         }
         if (!run.bids && !scoreBidsLoad(persona).length) {
             // kein Gebot: Liste der Gruende stehen lassen statt "Keine offenen Gebote"
-            if (box) scoreBuyShow(box).innerHTML = lines.slice(-12).map(l => '<div>' + l + '</div>').join('') +
+            scoreBuyDone(lines.slice(-12).map(l => '<div>' + l + '</div>').join('') +
                 '<div class="sbc-opt-summary">Kein Gebot abgegeben' + (run.stopped ? ': ' + escapeHtml(run.stopped) : '') + '.</div>' +
-                '<div class="sbc-opt-dim">Höheres Höchstgebot oder später erneut versuchen – gerade enden keine passenden Auktionen.</div>';
+                '<div class="sbc-opt-dim">Höheres Höchstgebot oder später erneut versuchen – gerade enden keine passenden Auktionen.</div>');
             toast('Item Score: kein Gebot abgegeben' + (run.stopped ? ' – ' + run.stopped : ''), 'warn');
             return;
         }
         let res = await onScoreBidCollect(lines);
         // EA schliesst Auktionen mit Verzoegerung: noch offene Gebote nach 45 s ein zweites Mal pruefen.
-        for (let k = 0; res && res.open > 0 && k < 2 && ownPersonaId() === persona; k++) { await futbinSleep(45000); res = await onScoreBidCollect(lines); }
-        if (run.stopped && box) box.insertAdjacentHTML('afterbegin', '<div class="sbc-opt-dim">Gebote beendet: ' + escapeHtml(run.stopped) + '</div>');
+        // v6.64.4: nicht nach "Nicht warten" und nicht, wenn inzwischen ein neuer Lauf begonnen hat
+        for (let k = 0; res && res.open > 0 && k < 2 && ownPersonaId() === persona && !skipWait; k++) { await futbinSleep(45000); if (scoreBuyBusy || STATE.diag.scoreBuy.run !== run) break; res = await onScoreBidCollect(lines); }
+        if (run.stopped && !scoreBuyBusy && STATE.diag.scoreBuy.run === run) scoreBuyDone('<div class="sbc-opt-dim">Gebote beendet: ' + escapeHtml(run.stopped) + '</div>' + scoreBuyHead);
         if (res) run.collect = res;
     }
     /** Transferziele lesen: unsere Gebote auswerten, Gewonnene in den Verein, Offene bleiben gemerkt. */
@@ -22831,12 +22876,12 @@ const HybridSbcEa = (() => {
         }
         const d = STATE.diag.scoreBuy || (STATE.diag.scoreBuy = {});
         d.collect = Object.assign({ at: Date.now() }, out);
-        if (box) scoreBuyShow(box).innerHTML = (Array.isArray(prevLines) ? prevLines.slice(-12).map(l => '<div>' + l + '</div>').join('') : '') +
+        scoreBuyDone((Array.isArray(prevLines) ? prevLines.slice(-12).map(l => '<div>' + l + '</div>').join('') : '') +
             '<div class="sbc-opt-summary">Gewonnen: ' + out.won + ' Karten = ' + fmt(out.points) + ' Punkte für ' + fmtCoins(out.paid) + (out.points ? ' (' + (out.paid / out.points).toFixed(2).replace('.', ',') + ' je Punkt)' : '') + '.</div>' +
             '<div class="sbc-opt-dim">' + (out.lost ? out.lost + ' überboten (liegen ggf. noch in den Transferzielen). ' : '') + (out.unclear ? out.unclear + ' nicht mehr in den Transferzielen – bitte im Spiel prüfen. ' : '') +
             (out.open ? out.open + ' Gebote laufen noch – später „Item Score kaufen“ → „Gebote prüfen“. ' : '') +
             (out.won ? out.moved + ' davon in den Verein verschoben; sie zählen bei „Karten auswählen“ 14 Tage wie Storage.' : '') +
-            (out.error ? ' Fehler: ' + escapeHtml(out.error) : '') + '</div>';
+            (out.error ? ' Fehler: ' + escapeHtml(out.error) : '') + '</div>');
         toast('Item Score (Gebote): ' + out.won + ' gewonnen, ' + fmt(out.points) + ' Punkte für ' + fmtCoins(out.paid) + (out.open ? ', ' + out.open + ' offen' : ''), out.error ? 'warn' : 'ok');
         return out;
     }

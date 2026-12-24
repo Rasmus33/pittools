@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.64.4
+// @version      6.65.0
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.64.4';
+    const VERSION = '6.65.0';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -3509,6 +3509,9 @@
         // als jeder Storage-Score: 1000 Einheiten = 100.000 Item Score).
         const ITEM_SCORE_UNIT = 100;
         const ITEM_CLUB_PENALTY = 1000;
+        // v6.65.0: Gewicht fuer aufgehobene Karten (cfg.reserveFrom). Schon EINE
+        // 83er (410 Item Score) wiegt mehr als elf Vereinskarten (11 x 1000).
+        const ITEM_HIGH_WEIGHT = 3000;
         // Kartenkosten (Band + persönliche Scarcity, Storage-Bonus, Rarity-
         // Schutz-Aufschlag, Untradeable-Rabatt) als modul-weite Factory statt
         // einer Closure innerhalb von solveCore: solver-test.js baut damit
@@ -3595,10 +3598,31 @@
                 const s = Number(p.itemScore != null ? p.itemScore : (p.raw ? p.raw.gradingScore : NaN));
                 return (isFinite(s) && s > 0) ? s : null;
             }
+            // v6.65.0 HOHE KARTEN AUFHEBEN (Rasmus 24.12.: "alles ab 83 nur fuer
+            // Streamline sbcs ... wenn es nicht noetig ist"; live: 87er aus dem
+            // Storage in einer 81er-SBC, weil jede Vereinskarte 1000 kostete, die
+            // 87er aber nur 55). Ab reserveFrom zaehlt zuerst der Item Score der
+            // Karte, dann erst Storage vor Verein; verkaeufliche Vereinskarten
+            // (Coins) zuletzt. 0/fehlt = aus, exakt das alte Verhalten.
+            const reserveFrom = Number(cfg.reserveFrom) > 0 ? Number(cfg.reserveFrom) : 0;
+            function isReservedHigh(p) { return reserveFrom > 0 && p.rating >= reserveFrom; }
+            function baseOf(p) {
+                const sc = itemScoreOf(p);
+                return sc != null ? sc / ITEM_SCORE_UNIT : bandFn(p.rating);
+            }
+            function valueCost(p, guard) {
+                return ITEM_HIGH_WEIGHT * (baseOf(p) + guard + (p.isStorage || p.untradeable ? 0 : ITEM_CLUB_PENALTY)) +
+                       (p.isStorage ? 0 : 1);
+            }
+            // Karte, die eine Rarity-Vorgabe erfuellt (TOTW & Co.): moeglichst
+            // niedrig und unverkaeuflich, egal ob Storage oder Verein.
+            function reqCostOf(p) {
+                return (itemMode && reserveFrom > 0 && p.isSpecial) ? valueCost(p, 0) : costOf(p);
+            }
             function costOf(p) {
                 if (itemMode) {
-                    const sc = itemScoreOf(p);
-                    const base = sc != null ? sc / ITEM_SCORE_UNIT : bandFn(p.rating);
+                    if (isReservedHigh(p)) return valueCost(p, isProtectedRarity(p) ? guardCost * ITEM_SCORE_UNIT : 0);
+                    const base = baseOf(p);
                     return base + (p.isStorage ? 0 : ITEM_CLUB_PENALTY) +
                            (isProtectedRarity(p) ? guardCost * ITEM_SCORE_UNIT : 0) -
                            // Unverkaeufliche Vereinskarte vor verkaeuflicher - nur
@@ -3633,6 +3657,8 @@
                        (p.untradeable ? untrBonus : 0);
             }
             costOf.isProtectedRarity = isProtectedRarity;
+            costOf.isReservedHigh = isReservedHigh;
+            costOf.reqCostOf = reqCostOf;
             return costOf;
         }
         function matchesRarity(p, c) {
@@ -3876,9 +3902,26 @@
                 const pickRaw = rawPool.find(p => String(p.id) === String(cfg.rarityPickId));
                 if (pickRaw) poolAll = poolAll.concat([pickRaw]);
             }
+            // v6.65.0: erst ganz OHNE die aufgehobenen Karten (ausser fuer
+            // Vorgaben). Hart statt ueber Kosten, weil das Rating-Fenster VOR den
+            // Kosten entscheidet. Nur wenn das nicht geht, duerfen sie mit.
+            // Ab einem Ziel in Hoehe der Grenze sind sie ohnehin noetig - dann
+            // ordnet nur costOf (so wenig hoher Item Score wie moeglich).
+            const from = Number(cfg.reserveFrom) > 0 ? Number(cfg.reserveFrom) : 0;
+            if (from && !(cfg.targetOVR >= from)) {
+                const saved = solveCore(poolAll, cfg, true, true);
+                stampProfile();
+                if (saved && saved.ok) return saved;
+            }
+            const noteHigh = function (res) {
+                if (!from || (cfg.targetOVR && cfg.targetOVR >= from)) return res;
+                const n = res.players.filter(function (p) { return p.rating >= from; }).length;
+                if (n) res.warnings = (res.warnings || []).concat('Ohne Karten ab ' + from + ' nicht lösbar – ' + n + ' davon im Team.');
+                return res;
+            };
             const strict = solveCore(poolAll, cfg, true);
             stampProfile();
-            if (strict && strict.ok) return strict;
+            if (strict && strict.ok) return noteHigh(strict);
             const loose = solveCore(poolAll, cfg, false);
             stampProfile();
             if (loose && loose.ok) {
@@ -3887,7 +3930,7 @@
                     (cfg.rarityMode === 'gruppe83' ? 'TOTW/TOTS/FOF/FUTTIES'
                                                    : 'TOTW aus dem Verein') +
                     ') ist die SBC mit diesem Pool nicht lösbar - Schutz gelockert.');
-                return loose;
+                return noteHigh(loose);
             }
             // Beide gescheitert: die Meldung des LOCKEREN Versuchs ist die
             // aussagekräftigere (die Sperre war dort nicht die Ursache).
@@ -3919,7 +3962,7 @@
             }
             return result;
         }
-        function solveCore(poolAll, cfg, limitProtected) {
+        function solveCore(poolAll, cfg, limitProtected, limitHigh) {
             // SELBSTMESSUNG. Rasmus: "warum sind es so viel mehr ratings? ...
             // irgendwas muss auch noch anders sein." Er hat recht: ein
             // nachgebauter Pool vergleichbarer Groesse braucht 222ms, der echte
@@ -4158,6 +4201,7 @@
                 prof.ratingsFill = new Set(pool.map(function (p) { return p.rating; })).size;
             }
             const isProtectedRarity = costOf.isProtectedRarity;
+            const isReservedHigh = costOf.isReservedHigh, reqCostOf = costOf.reqCostOf;
             // ---- Anker ----
             if (cfg.anchorId != null && cfg.anchorId !== '') {
                 const anchor = pool.find(p => String(p.id) === String(cfg.anchorId));
@@ -4469,7 +4513,8 @@
             // keine Kombination ueberhaupt ein loesbares Team ergibt - der
             // bestehende Kosten-Greedy beim Aufrufer greift dann unveraendert
             // (additiver Fallback, kein zweiter Fehlerpfad).
-            function reserveWindowAware(stillNeed, cands, describeCard, canShareBandCache) {
+            function reserveWindowAware(stillNeed, cands, describeCard, canShareBandCache, reqCost) {
+                const cardCost = reqCost || costOf; // Kosten der VORGABE-Karte (v6.65.0)
                 if (stillNeed <= 0 || !cands.length) return 0;
                 // Schritt 2 (Lift-Plan): pro Rating nur die (bis zu stillNeed)
                 // guenstigsten Kandidaten behalten - verlustfrei, weil der
@@ -4481,7 +4526,7 @@
                     byRating.get(p.rating).push(p);
                 }
                 const profiles = Array.from(byRating.keys()).sort((a, b) => a - b).map(function (r) {
-                    const list = byRating.get(r).sort((a, b) => (costOf(a) - costOf(b)) || reserveCmp(a, b));
+                    const list = byRating.get(r).sort((a, b) => (cardCost(a) - cardCost(b)) || reserveCmp(a, b));
                     return { rating: r, cards: list.slice(0, Math.min(stillNeed, list.length)) };
                 });
                 // Schritt 3: Kombinatorik-Schranke. Zaehlt NUR, ob die Anzahl
@@ -4514,7 +4559,7 @@
                 // Kandidaten), reserveWindowAware() selbst bleibt neutral.
                 const sharedBandCache = canShareBandCache ? new Map() : null;
                 const sharedAvail = canShareBandCache
-                    ? pool.filter(function (p) { return !used.has(p.id) && !isProtectedRarity(p); })
+                    ? pool.filter(function (p) { return !used.has(p.id) && !isProtectedRarity(p) && !(limitHigh && isReservedHigh(p)); })
                     : null;
                 // BASIS FUER DIE VERSUCHE, einmal gebaut: gefiltert wie im
                 // Versuch, aber OHNE die Karten der jeweiligen Kombination -
@@ -4524,7 +4569,8 @@
                 // v4.84.0: 6,3s pro Runde).
                 const trialBaseAsc = (canShareBandCache ? sharedAvail
                     : pool.filter(function (p) {
-                        return !used.has(p.id) && (!limitProtected || !isProtectedRarity(p));
+                        return !used.has(p.id) && (!limitProtected || !isProtectedRarity(p)) &&
+                            !(limitHigh && isReservedHigh(p));
                     })).slice().sort(function (a, b) { return a.rating - b.rating; });
                 function trialAvailFor(comboCards) {
                     if (!comboCards.length) return trialBaseAsc;
@@ -4610,7 +4656,7 @@
                     }
                     if (!refined) continue;
                     let cost = 0;
-                    for (const p of refined.team) cost += costOf(p);
+                    for (const p of refined.team) cost += t.combo.indexOf(p) > -1 ? cardCost(p) : costOf(p);
                     if (!best || cost < best.cost - 1e-9 ||
                         (Math.abs(cost - best.cost) <= 1e-9 && refined.V < best.V)) {
                         best = { V: refined.V, cost: cost, combo: t.combo };
@@ -4754,7 +4800,7 @@
                 return reserveWindowAware(stillNeed, cands, function (p) {
                     return 'Vorgabe ' + (rc.label || 'Rarity') + ': ' + p.name + ' (' + p.rating +
                         (p.isSpecial ? ', Special' : '') + ') reserviert.';
-                }, canShareBandCache);
+                }, canShareBandCache, reqCostOf);
             }
             for (const rc of rcList) {
                 const needCount = rc.count || 1;
@@ -4797,7 +4843,7 @@
                     }
                     const cand = cands.sort((!target && isRareGroup)
                         ? makeFillCmp(costOf, reserveCmp)
-                        : ((a, b) => (costOf(a) - costOf(b)) || (a.rating - b.rating) || reserveCmp(a, b))
+                        : ((a, b) => (reqCostOf(a) - reqCostOf(b)) || (a.rating - b.rating) || reserveCmp(a, b))
                     )[0];
                     if (!cand) {
                         return { ok: false, reason: 'Rarity-Vorgabe "' + (rc.label || '?') + '" kann mit dem aktuellen Pool nicht erfüllt werden.', warnings: warnings };
@@ -4826,6 +4872,7 @@
             // kein stilles Überspringen hier: sonst würden zusätzliche
             // geschützte Karten unbemerkt verbaut.
             if (limitProtected) avail = avail.filter(p => !isProtectedRarity(p));
+            if (limitHigh) avail = avail.filter(p => !isReservedHigh(p));
             if (avail.length < k) {
                 return { ok: false, reason: 'Nicht genug passende Spieler im Pool (' + (avail.length + reserved.length) + ' < ' + N + '). Erst "Spieler laden" ausführen oder Filter lockern.', warnings: warnings };
             }
@@ -9009,7 +9056,7 @@
     // Feld = ID ohne "sbc-opt-"; verschoben wird die vorhandene Zeile des Felds.
     const PT_SET7 = [
         { id: 'regeln', title: 'Regeln', subs: [
-            { title: 'Kartenwahl', fields: ['maxrating-en', 'maxrating', 'applyrarity', 'specialstorage', 'uselocks', 'maxrare', 'maxcommon'] },
+            { title: 'Kartenwahl', fields: ['maxrating-en', 'maxrating', 'applyrarity', 'specialstorage', 'uselocks', 'reservefrom', 'maxrare', 'maxcommon'] },
             { title: 'Rarity', fields: ['raritymode', 'rarityguard'] },
             { title: 'Verbrauchen', fields: ['untradeable', 'maxwaste'] },
             // v6.61.1 (Rasmus 24.11.: "die alten Schonen-Stufen brauchen wir nicht mehr. Item Score und Coins sind das
@@ -9023,7 +9070,7 @@
         { id: 'darstellung', title: 'Darstellung', subs: [{ title: '', fields: ['ui7', 'size'] }] },
         { id: 'system', title: 'System', subs: [{ title: '', fields: ['poolcache'] }] },
         // v6.61.3 (Rasmus 24.11.): Version, Bruecken-Status samt Installations-Link und die Technikzeile (API/SID/Services)
-        { id: 'ueber', title: 'Über', subs: [{ title: '', fields: ['more-line', 'bridge-install', 'debug'] }] }
+        { id: 'ueber', title: 'Über und Diagnose', subs: [{ title: '', fields: ['more-line', 'bridge-install', 'debug', 'diag'] }] }
     ];
     /** Flache Liste [{ field, group, sub, slot }] - slot ist der Platz in der Ebene ("regeln/1"). Rein. */
     function ptSet7Fields(groups) {
@@ -9061,7 +9108,7 @@
         'specialstorage': 'specialOnlyFromStorage', 'maxrare': 'maxRareRating', 'maxcommon': 'maxCommonRating',
         'scarcity': 'scarcityWeight', 'raritymode': 'rarityMode', 'rarityguard': 'rarityGuardCost', 'totwsoft': 'totwSoftCost',
         'specialsoft': 'specialCost', 'storagebonus': 'storageBonus', 'untradeable': 'untradeableBonus',
-        'maxwaste': 'maxOvershoot', 'costmode': 'costMode' };
+        'maxwaste': 'maxOvershoot', 'reservefrom': 'reserveFrom', 'costmode': 'costMode' };
     // FACHWERTE (Rasmus 24.11., CLAUDE.md v6.61.1): Storage leeren = Standard
     // + Max. Rating-Ueberschuss 0,10. "Schonen" gibt es nicht mehr.
     const PT_PROFILES = [
@@ -9076,7 +9123,7 @@
     // "Gesperrte nie verbauen" bleibt bewusst draussen: kein Profil-Feld, und
     // sein Standard (an) ist der sichere.
     const PT_RULE_KEEP = ['maxrating-en', 'maxrating', 'applyrarity', 'specialstorage', 'maxrare', 'maxcommon',
-        'scarcity', 'storagebonus', 'untradeable', 'maxwaste'];
+        'scarcity', 'storagebonus', 'untradeable', 'maxwaste', 'reservefrom'];
     function ptRulesLoad(storage) {
         const out = {};
         try {
@@ -9323,7 +9370,6 @@
         { id: 'ueberblick', group: 'Werkzeuge', label: 'Verein im Überblick', words: 'bestand rating liga nation', go: { ort: 'start', flash: 'clubview' } },
         { id: 'gauntlet', group: 'Werkzeuge', label: 'Gauntlet-Teams', words: 'teams chemie meta', go: { ort: 'start', flash: 'gauntlet-open' } },
         { id: 'itemscore', group: 'Werkzeuge', label: 'Item Score kaufen', words: 'punkte streamlined storage gold nachkaufen', go: { ort: 'start', flash: 'scorebuy' } },
-        { id: 'diagnose', group: 'Werkzeuge', label: 'Diagnose schreiben', words: 'report fehler konsole log', go: { ort: 'start', flash: 'diag' } },
         { id: 'aktivitaet', group: 'Aktivität', label: 'Aktivität', words: 'freigaben aufträge protokoll meldungen heute ki nachricht verlauf', go: { ort: 'aktivitaet' } },
         { id: 'kaufbuch', group: 'Aktivität', label: 'Kaufbuch', words: 'käufe bought', go: { ort: 'aktivitaet', open: 'ki-ledger-box' } },
         { id: 'set-regeln', group: 'Einstellungen', label: 'Regeln', words: 'kartenwahl rarity verbrauchen überschuss rare totw sperren rückfallweg tabelle kosten item score schonen', go: { set7: 'regeln' } },
@@ -9331,6 +9377,7 @@
         { id: 'set-ki', group: 'Einstellungen', label: 'KI verbinden', words: 'internet pc chat freigeben adresse schlüssel chatgpt claude', go: { set7: 'ki' } },
         { id: 'set-darstellung', group: 'Einstellungen', label: 'Darstellung', words: 'neue alte oberfläche breite', go: { set7: 'darstellung' } },
         { id: 'set-system', group: 'Einstellungen', label: 'System', words: 'verein zwischenspeichern cache', go: { set7: 'system' } },
+        { id: 'diagnose', group: 'Einstellungen', label: 'Diagnose kopieren', words: 'report fehler konsole log logs schreiben', go: { set7: 'ueber', flash: 'diag' } },
         { id: 'set-ueber', group: 'Einstellungen', label: 'Über: Version, Brücke', words: 'bridge installieren technik api sid services tampermonkey', go: { set7: 'ueber' } }
     ];
     /** Fuer die Suche: klein, Umlaute ausgeschrieben ("Lösen" = "loesen"), nur Buchstaben/Ziffern. */
@@ -9853,7 +9900,7 @@
             const l = el.previousElementSibling;
             return (l && l.classList.contains('sbc-opt-chiplabel') ? [l] : []).concat([el]);
         }
-        if (field === 'futbin-market' || field === 'mcp-chatok') return [el.closest('.sbc-opt-withtip') || el];
+        if (field === 'futbin-market' || field === 'mcp-chatok' || field === 'diag') return [el.closest('.sbc-opt-withtip') || el];
         // v6.59.0: beide KI-Schalter wohnen in der Klappe "Verbindung einrichten" - sie zieht als Ganzes um (ptSet7MoveTo nimmt jeden Knoten nur einmal)
         if (field === 'relay-on' || field === 'mcp-on') { const d = el.closest('#sbc-opt-ki-setup'); return d ? [d] : []; }
         if (field === 'bandbox' || field === 'more-line' || field === 'bridge-install' || field === 'debug') return [el];
@@ -11221,6 +11268,11 @@
                         <label class="sbc-opt-toggle"><input type="checkbox" id="sbc-opt-uselocks" checked>Gesperrte nie verbauen</label>
                         <button type="button" class="sbc-opt-tip" aria-label="Info: Gesperrte nie verbauen" aria-expanded="false" data-tip="Karten mit PaleTools-Schloss werden nie verbaut – auch nicht als Anker oder Vorgabe-Karte.">i</button>
                     </div>
+                    <div class="sbc-opt-row sbc-opt-withtip sbc-opt-fieldrow">
+                        <label for="sbc-opt-reservefrom">Aufheben ab Rating</label>
+                        <input type="number" id="sbc-opt-reservefrom" value="83" min="0" max="99" step="1">
+                        <button type="button" class="sbc-opt-tip" aria-label="Info: Aufheben ab Rating" aria-expanded="false" data-tip="Karten ab diesem Rating bleiben für Punkte-SBCs. In Rating-SBCs kommen sie nur, wenn eine Vorgabe sie braucht oder es ohne sie nicht geht. 0 = aus.">i</button>
+                    </div>
                     <div class="sbc-opt-row">
                         <div class="sbc-opt-withtip sbc-opt-rowhead"><label for="sbc-opt-maxrare">Gold-SBC: Rare bis / Common bis</label><button type="button" class="sbc-opt-tip" aria-label="Info: Gold-SBC" aria-expanded="false" data-tip="Für Gold-SBCs ohne Ziel-OVR: höchstes Rating für Rare und für Common. Rare darüber bleibt für Rating-SBCs.">i</button></div>
                         <div class="sbc-opt-inline">
@@ -11519,8 +11571,8 @@
                     </div>
                     <div class="sbc-opt-result" id="sbc-opt-scorebuy-result"></div>
                     <div class="sbc-opt-withtip">
-                    <button class="sbc-opt-btn ghost" id="sbc-opt-diag">Diagnose in Konsole schreiben</button>
-                    <button type="button" class="sbc-opt-tip" aria-label="Info: Diagnose" aria-expanded="false" data-tip="JSON-Report für die Fehlersuche. Landet in der Konsole bzw. im App-Log.">i</button>
+                    <button class="sbc-opt-btn ghost" id="sbc-opt-diag">Diagnose kopieren</button>
+                    <button type="button" class="sbc-opt-tip" aria-label="Info: Diagnose" aria-expanded="false" data-tip="JSON-Report für die Fehlersuche: landet in der Zwischenablage und in der Konsole bzw. im App-Log.">i</button>
                     </div>
                     <details class="sbc-opt-details-toggle sbc-opt-mt2" id="sbc-opt-protokoll">
                         <summary>Protokoll heute<span id="sbc-opt-protokoll-n"></span></summary>
@@ -11630,6 +11682,7 @@
             untradeable: panel.querySelector('#sbc-opt-untradeable'),
             maxRare: panel.querySelector('#sbc-opt-maxrare'),
             maxCommon: panel.querySelector('#sbc-opt-maxcommon'),
+            reserveFrom: panel.querySelector('#sbc-opt-reservefrom'),
             useLocks: panel.querySelector('#sbc-opt-uselocks'),
             futbinPlatform: panel.querySelector('#sbc-opt-futbin-platform'),
             futbinMarket: panel.querySelector('#sbc-opt-futbin-market'),
@@ -26103,7 +26156,7 @@ const HybridSbcEa = (() => {
                         applyRarity: c.applyRarity,
                         specialOnlyFromStorage: c.specialOnlyFromStorage,
                         lockedCount: (c.lockedIds || []).length,
-                        maxRareRating: c.maxRareRating, maxCommonRating: c.maxCommonRating,
+                        maxRareRating: c.maxRareRating, maxCommonRating: c.maxCommonRating, reserveFrom: c.reserveFrom,
                         scarcityWeight: c.scarcityWeight, storageBonus: c.storageBonus,
                         untradeableBonus: c.untradeableBonus, rarityGuardCost: c.rarityGuardCost,
                         // Der Schutz-Modus MUSS im Report stehen: er entscheidet,
@@ -26578,7 +26631,7 @@ const HybridSbcEa = (() => {
         'specialOnlyFromStorage', 'maxRatingEnabled', 'maxRating',
         'scarcityWeight', 'storageBonus', 'untradeableBonus', 'maxRareRating',
         'maxCommonRating', 'rarityGuardCost', 'rarityMode', 'totwSoftCost',
-        'specialCost', 'ratingCostSpec', 'costMode'];
+        'specialCost', 'ratingCostSpec', 'costMode', 'reserveFrom'];
     // [UICONFIG-BEGIN]
     // UI 7, Etappe 0 (docs/UI7-KONZEPT.md Abschnitt 8): das DOM ist bisher der
     // Einstellungs-Speicher - readConfig() las jedes Feld direkt aus dem Panel.
@@ -26598,7 +26651,8 @@ const HybridSbcEa = (() => {
             scarcity: val(u.scarcity), storagebonus: val(u.storagebonus), untradeable: val(u.untradeable),
             useLocks: chk(u.useLocks), maxRare: val(u.maxRare), maxCommon: val(u.maxCommon),
             rarityguard: val(u.rarityguard), raritymode: val(u.raritymode),
-            totwsoft: val(u.totwsoft), specialsoft: val(u.specialsoft), rarityPick: val(u.rarityPick)
+            totwsoft: val(u.totwsoft), specialsoft: val(u.specialsoft), rarityPick: val(u.rarityPick),
+            reserveFrom: val(u.reserveFrom)
         };
     }
     /** x: { sbc, locks() -> Iterable gesperrter IDs, ratingCostSpec, costMode }. Rein bis auf locks(). */
@@ -26622,6 +26676,7 @@ const HybridSbcEa = (() => {
             lockedIds: r.useLocks ? Array.from(x.locks ? x.locks() : []) : [],
             maxRareRating: parseInt(r.maxRare, 10) || 0,
             maxCommonRating: parseInt(r.maxCommon, 10) || 0,
+            reserveFrom: r.reserveFrom !== undefined ? (parseInt(r.reserveFrom, 10) || 0) : undefined,
             rarityGuardCost: parseFloat(r.rarityguard) || 0,
             rarityMode: r.raritymode !== undefined ? r.raritymode : 'vereinTotw',
             totwSoftCost: r.totwsoft !== undefined ? (parseFloat(r.totwsoft) || 0) : 8,

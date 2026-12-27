@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.65.2
+// @version      6.65.3
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.65.2';
+    const VERSION = '6.65.3';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -148,7 +148,7 @@
             staleSessionRetry: 0,    // Session-Erneuerungen nach 404/475
             oneClickSubmit: null,    // v6.29.7: Punkte-SBC-Abgabe in EAs Ansicht
             sbcSubmitSeen: null,     // v6.65.1: normale SBC-Abgaben ausserhalb von PitTools
-            poolHeal: null,          // v6.65.1: verbrauchte Storage-Karten nach 404/475 entfernt
+            poolHeal: null,          // v6.65.1: verbrauchte Karten nach 404/475 entfernt
             staleWaitRetry: 0,       // Geduld-Nachlagen (v5.11.9, EA verdaut noch)
             throttle: null,          // EA weist ab: Anzahl/letzte Meldung (429/503/512/Failed to fetch)
             confirmDisabled: null,   // Abgabe-Bestaetigung abgeschaltet (eigene Notbremse)
@@ -6138,20 +6138,60 @@
         const have = new Set(json.itemData.map(it => String(it && it.id)));
         return (players || []).filter(p => p && p.isStorage && !have.has(String(p.id)));
     }
+    // v6.65.3: dasselbe fuer VEREINSkarten (bei "82x10" der TOTW). Pure:
+    // items = Treffer der Vereinssuche nach genau diesen Kartenversionen.
+    function clubGone(players, items) {
+        if (!Array.isArray(items)) return null;
+        const have = new Set(items.map(it => String(it && it.id)));
+        return (players || []).filter(p => p && !p.isStorage && !have.has(String(p.id)));
+    }
     /**
-     * v6.65.1: Nach 404/475 EINMAL nachsehen, ob geplante Storage-Karten noch
-     * da sind (eine Anfrage). Fehlen welche, fliegen ALLE verschwundenen
-     * Storage-Karten aus dem Pool. Liefert die Zahl der fehlenden Karten im
+     * Sind die geplanten Vereinskarten noch im Verein? EINE Suche ueber EAs
+     * eigenen Weg (services.Club.search mit defId - so prueft die Web App
+     * selbst den Besitz). null = keine Auskunft, dann nichts anfassen.
+     */
+    async function plannedClubGone(players) {
+        const club = (players || []).filter(p => p && !p.isStorage);
+        const defs = Array.from(new Set(club.map(p => Number(p.raw && (p.raw.resourceId || p.raw.definitionId))).filter(d => d > 0)));
+        if (!club.length) return [];
+        if (!defs.length || typeof window.UTSearchCriteriaDTO !== 'function' || !window.services || !window.services.Club) return null;
+        const crit = new window.UTSearchCriteriaDTO();
+        if (window.SearchType && window.SearchType.PLAYER != null) crit.type = window.SearchType.PLAYER;
+        crit.defId = defs;
+        crit.count = 91;
+        const resp = await obsPromise(window.services.Club.search(crit));
+        const d = resp && (resp.response || resp.data);
+        if (!responseOk(resp) || !d || !Array.isArray(d.items)) return null;
+        // Volle Seite: es kann weitere Exemplare geben - keine sichere Auskunft.
+        if (d.items.length >= 91) return null;
+        return clubGone(club.filter(p => defs.indexOf(Number(p.raw && (p.raw.resourceId || p.raw.definitionId))) >= 0), d.items);
+    }
+    /**
+     * v6.65.1: Nach 404/475 EINMAL nachsehen, ob die geplanten Karten noch da
+     * sind (Storage: eine Anfrage; ab v6.65.3 auch der Verein: eine Suche).
+     * Fehlen Storage-Karten, fliegen ALLE verschwundenen aus dem Pool; im
+     * Verein nur die geprueften. Liefert die Zahl der fehlenden Karten im
      * Plan; 0 = daran liegt es nicht (bisherige Erholung laeuft weiter).
      */
     async function healStalePool(players) {
-        if (!(players || []).some(p => p && p.isStorage)) return 0;
-        const json = await apiGet('storagepile');
-        const missing = storageGone(players, json);
-        if (!missing || !missing.length) return 0;
-        const all = storageGone(STATE.pool, json);
-        STATE.diag.poolHeal = { at: Date.now(), planned: missing.length, removed: all.length, ids: missing.slice(0, 11).map(p => p.id) };
-        removeFromPool(all);
+        const diag = STATE.diag.poolHeal = { at: Date.now(), planned: 0, removed: 0, ids: [], storage: null, club: null };
+        let missing = [], drop = [];
+        if ((players || []).some(p => p && p.isStorage)) {
+            try {
+                const json = await apiGet('storagepile');
+                const gone = storageGone(players, json);
+                diag.storage = gone ? gone.length : 'unlesbar';
+                if (gone && gone.length) { missing = gone; drop = storageGone(STATE.pool, json); }
+            } catch (e) { diag.storage = 'Fehler: ' + (e && e.message || e); }
+        }
+        try {
+            const gone = await plannedClubGone(players);
+            diag.club = gone ? gone.length : 'unbekannt';
+            if (gone && gone.length) { missing = missing.concat(gone); drop = drop.concat(gone); }
+        } catch (e) { diag.club = 'Fehler: ' + (e && e.message || e); }
+        if (!missing.length) return 0;
+        diag.planned = missing.length; diag.removed = drop.length; diag.ids = missing.slice(0, 11).map(p => p.id);
+        removeFromPool(drop);
         return missing.length;
     }
     async function submitToSbc(result, _retried, batchProgress) {
@@ -6202,7 +6242,7 @@
                 try { gone = await healStalePool(result.players); } catch (e) { warn('Storage-Abgleich nicht möglich:', e.message); }
                 if (gone > 0) {
                     const err = new Error(gone + (gone === 1 ? ' geplante Karte liegt' : ' geplante Karten liegen') +
-                        ' nicht mehr im Storage (schon verbraucht). Der Pool ist bereinigt – bitte neu planen' +
+                        ' nicht mehr in Verein oder Storage (schon verbraucht). Der Pool ist bereinigt – bitte neu planen' +
                         (batchProgress ? ' — ' + batchProgress.done + ' von ' + batchProgress.total + ' geschafft.' : '.'));
                     err.poolHealed = gone;
                     throw err;
@@ -27045,14 +27085,17 @@ const HybridSbcEa = (() => {
                 setStatus('Lösung gefunden (OVR ' + res.ovr + ') - trage ein...');
                 // Direkt eintragen - ein Klick, fertig. Der separate Button
                 // bleibt als "Erneut eintragen"-Fallback sichtbar.
-                const back = await submitCurrentResult(true);
-                if (back && back.poolHealed) {
-                    // v6.65.1: verbrauchte Karten sind raus - EINMAL neu rechnen und eintragen.
+                let back = await submitCurrentResult(true);
+                // v6.65.1: verbrauchte Karten sind raus - neu rechnen und eintragen. Hoechstens
+                // dreimal (v6.65.3): der Verein wird nur fuer die GEPLANTEN Karten geprueft, der
+                // naechste TOTW kann ebenso verbraucht sein. Der letzte Versuch meldet selbst.
+                for (let again = 1; back && back.poolHealed && again <= 3; again++) {
                     ptLogRecord(back.poolHealed + (back.poolHealed === 1 ? ' Karte war' : ' Karten waren') + ' schon verbraucht – neu gerechnet.', 'warn');
                     setStatus('verbrauchte Karten entfernt - rechne neu...');
                     res = SolverCore.solve(STATE.pool, cfg);
                     renderResult(res);
-                    if (res.ok) await submitCurrentResult();
+                    back = null;
+                    if (res.ok) back = await submitCurrentResult(again < 3);
                     else { setStatus('keine Lösung'); toast(res.reason || 'Keine Lösung gefunden.', 'error'); }
                 }
             } else {

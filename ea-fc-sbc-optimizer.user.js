@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.68.0
+// @version      6.69.0
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.68.0';
+    const VERSION = '6.69.0';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -6626,9 +6626,10 @@
         // Variablen wirken nur, wo sie benutzt werden - EAs Oberflaeche
         // aendert sich dadurch nicht.
         const css = `
-        /* v6.67.0: EIN Token-Block (vorher Grundblock plus Ueberschreibung der
-           neuen Oberflaeche). Graphit, Papier = Hauptaktion, Volt = aktiv,
-           Bernstein = pruefen, Rot = Fehler/unumkehrbar. */
+        /* v6.69.0 "Sammelalbum": Rasen, Kreide, Volt = Hauptaktion und aktiv,
+           Gold = pruefen, Rot = Fehler/unumkehrbar. Der erste Block traegt alle
+           Primitive und die Rollen der NACHT (Standard); der zweite
+           (:root[data-pt-look="hell"]) belegt NUR Rollen neu. */
         :root {
             /* v6.0.0: vier Ebenen - Primitive, Semantik, Skalen, Komponente.
                Komponenten lesen NUR Semantik/Skalen/Komponente, nie Primitive.
@@ -6649,8 +6650,8 @@
             --pt-loss-fg: var(--pt-danger-fg);
 
             /* Zustands-Schichten: ueber JEDE Flaeche legbar */
-            --pt-state-hover: rgb(255 255 255 / .05);
-            --pt-state-press: rgb(255 255 255 / .09);
+            --pt-state-hover: rgb(242 247 238 / .07);
+            --pt-state-press: rgb(242 247 238 / .14);
             --pt-state-disabled-opacity: .45;
             --pt-focus-ring: 0 0 0 2px var(--pt-bg-base), 0 0 0 4px var(--pt-accent);
 
@@ -6667,12 +6668,12 @@
             --pt-space-8: 32px;
             --pt-space-10: 40px;
 
-            --pt-radius-xs: 4px;
-            --pt-radius-sm: 8px;
-            --pt-radius-lg: 16px;
+            --pt-radius-xs: 3px;                      /* nur Sticker */
+            --pt-radius-sm: 0px;
+            --pt-radius-lg: 0px;
             --pt-radius-full: 999px;
             --pt-text-2xs: 10px;
-            --pt-text-sm: 12px;
+            --pt-text-sm: 13px;
             --pt-text-xl: 18px;
             --pt-weight-regular: 400;
             --pt-weight-semibold: 600;
@@ -6699,104 +6700,130 @@
             --pt-type-body: var(--pt-text-md);
             --pt-type-title: var(--pt-text-lg);
             --pt-type-num: var(--pt-text-2xl);
+            --pt-type-hero: var(--pt-text-4xl);         /* v6.69.0: Schlagzeile der Ansicht */
             --pt-gutter: var(--pt-space-4);
             --pt-inset: var(--pt-space-3);
             --pt-stack: var(--pt-space-3);
             --pt-stack-tight: var(--pt-space-2);
             --pt-tip-w: 260px;
-            --pt-z-tip: 3;
+            --pt-z-tip: 6;
             --pt-z-panel: 999999;
             --pt-z-overlay: 1000000;
-            /* ---------- 1 · PRIMITIVE (nur in diesem Block gelesen) ---------- */
-            --pt-graphit-0: #111110;
-            --pt-graphit-1: #1A1A18;
-            --pt-graphit-2: #242422;
-            --pt-graphit-3: #31312E;
-            --pt-graphit-line: #383834;
-            --pt-graphit-line-strong: #4A4A45;
-            --pt-sand-1: #F4F2EC;
-            --pt-sand-2: #B9B6AB;
-            --pt-sand-3: #8E8B80;
-            --pt-papier: #F4F2EC;
-            --pt-papier-hell: #FFFFFF;
-            --pt-papier-dunkel: #D9D6CC;
-            --pt-tinte: #141412;
-            --pt-volt: #C8F24F;
-            --pt-volt-hell: #D8F97A;
-            --pt-volt-dunkel: #B2DC3A;
-            --pt-bernstein: #FFB547;
-            --pt-rot: #FF6F63;
-            --pt-rot-voll: #E0392C;
-            --pt-rot-voll-hell: #EA4A3D;
+            /* ---------- 1 · PRIMITIVE (nur in den Token-Bloecken gelesen) ---------- */
+            --pt-rasen-0: #041D14;
+            --pt-rasen-1: #06281C;
+            --pt-rasen-2: #0C3A29;
+            --pt-rasen-3: #124A35;
+            --pt-rasen-4: #0A6B3F;
+            --pt-rasen-5: #3F6151;
+            --pt-rasen-6: #085A34;
+            --pt-kreide-0: #F2F7EE;
+            --pt-kreide-1: #C9DACB;
+            --pt-kreide-2: #9DBBA9;
+            --pt-kreide-3: #8FAE9C;
+            --pt-minze-0: #E4F0E2;
+            --pt-minze-1: #D3E4D1;
+            --pt-minze-2: #F5FAF3;
+            --pt-weiss: #FFFFFF;
+            --pt-volt: #C9F24B;
+            --pt-volt-hell: #DAFB78;
+            --pt-volt-dunkel: #B1D83A;
+            --pt-gold: #FFD15C;
+            --pt-gold-dunkel: #7F4A00;
+            --pt-rot: #FF948F;
+            --pt-rot-dunkel: #B3261E;
+            --pt-rot-voll: #D0283A;
+            --pt-rot-voll-hell: #DE3C4C;
+            --pt-karte-rand: #FFFFFF;
+            --pt-karte-tinte: #1B1213;
 
-            /* ---------- 2 · ROLLEN ---------- */
-            --pt-bg-sunken: var(--pt-graphit-0);
-            --pt-bg-base: var(--pt-graphit-1);
-            --pt-bg-glass: var(--pt-graphit-1);       /* deckend: kein Glas */
-            --pt-bg-surface: var(--pt-graphit-2);
-            --pt-bg-raised: var(--pt-graphit-2);
-            --pt-bg-raised-hover: var(--pt-graphit-3);
-            --pt-bg-scrim: rgb(8 8 7 / .62);
+            /* ---------- 2 · ROLLEN (Nacht) ---------- */
+            --pt-bg-sunken: var(--pt-rasen-0);
+            --pt-bg-base: var(--pt-rasen-1);
+            --pt-bg-glass: var(--pt-rasen-1);       /* deckend: kein Glas */
+            --pt-bg-surface: var(--pt-rasen-2);
+            --pt-bg-raised: var(--pt-rasen-2);
+            --pt-bg-raised-hover: var(--pt-rasen-3);
+            --pt-bg-scrim: rgb(1 10 7 / .66);
+            /* Auswahl = umgekehrt (Segment, gewaehlte Zeile). Die inv-Rollen
+               ersetzen in einer gewaehlten Zeile die normalen. */
+            --pt-bg-select: var(--pt-kreide-0);
+            --pt-inv-fg: var(--pt-rasen-1);
+            --pt-inv-muted: var(--pt-rasen-5);
+            --pt-inv-accent: var(--pt-rasen-4);
+            --pt-inv-warning: var(--pt-gold-dunkel);
+            --pt-inv-danger: var(--pt-rot-dunkel);
+            --pt-inv-line: rgb(6 40 28 / .3);
 
-            --pt-fg-default: var(--pt-sand-1);
-            --pt-fg-secondary: var(--pt-sand-2);
-            --pt-fg-muted: var(--pt-sand-2);
-            --pt-fg-subtle: var(--pt-sand-3);
-            --pt-fg-on-accent: var(--pt-tinte);
-            --pt-fg-on-solid: var(--pt-papier-hell);
+            --pt-fg-default: var(--pt-kreide-0);
+            --pt-fg-secondary: var(--pt-kreide-1);
+            --pt-fg-muted: var(--pt-kreide-2);
+            --pt-fg-subtle: var(--pt-kreide-3);
+            --pt-fg-on-accent: var(--pt-rasen-1);
+            --pt-fg-on-solid: var(--pt-weiss);
 
-            --pt-border-subtle: rgb(255 255 255 / .07);
-            --pt-border-default: var(--pt-graphit-line);
-            --pt-border-strong: var(--pt-graphit-line-strong);
+            --pt-border-subtle: rgb(242 247 238 / .2);
+            --pt-border-default: rgb(242 247 238 / .42);
+            --pt-border-strong: var(--pt-kreide-0);
 
-            /* Volt = aktiv, gewaehlt, laeuft, passt (nicht mehr die Hauptaktion) */
+            /* Volt = Hauptaktion, aktiv, laeuft, passt */
             --pt-accent: var(--pt-volt);
             --pt-accent-hover: var(--pt-volt-hell);
             --pt-accent-press: var(--pt-volt-dunkel);
-            --pt-accent-soft: rgb(200 242 79 / .13);
-            --pt-accent-border: rgb(200 242 79 / .36);
-            /* Hauptaktion = Papier */
-            --pt-action: var(--pt-papier);
-            --pt-action-hover: var(--pt-papier-hell);
-            --pt-action-press: var(--pt-papier-dunkel);
-            --pt-fg-on-action: var(--pt-tinte);
+            --pt-accent-soft: rgb(201 242 75 / .14);
+            --pt-accent-border: rgb(201 242 75 / .42);
+            --pt-action: var(--pt-volt);
+            --pt-action-hover: var(--pt-volt-hell);
+            --pt-action-press: var(--pt-volt-dunkel);
+            --pt-fg-on-action: var(--pt-rasen-1);
 
-            /* Blau (Info) und Violett (Planen) entfallen: neutral angehoben */
-            --pt-info: var(--pt-graphit-3);
-            --pt-info-hover: var(--pt-graphit-line-strong);
-            --pt-info-fg: var(--pt-sand-2);
-            --pt-info-soft: var(--pt-graphit-2);
-            --pt-info-border: var(--pt-graphit-line);
-            --pt-plan: var(--pt-graphit-3);
-            --pt-plan-hover: var(--pt-graphit-line-strong);
-            --pt-plan-fg: var(--pt-sand-1);
-            --pt-plan-soft: var(--pt-graphit-2);
+            /* Info und Planen bleiben neutral */
+            --pt-info: var(--pt-rasen-3);
+            --pt-info-hover: var(--pt-rasen-5);
+            --pt-info-fg: var(--pt-kreide-1);
+            --pt-info-soft: var(--pt-rasen-2);
+            --pt-info-border: rgb(242 247 238 / .42);
+            --pt-plan: var(--pt-rasen-3);
+            --pt-plan-hover: var(--pt-rasen-5);
             --pt-danger: var(--pt-rot-voll);
             --pt-danger-hover: var(--pt-rot-voll-hell);
             --pt-danger-fg: var(--pt-rot);
-            --pt-danger-soft: rgb(255 111 99 / .13);
-            --pt-danger-border: rgb(255 111 99 / .36);
-            --pt-warning-fg: var(--pt-bernstein);
-            --pt-warning-soft: rgb(255 181 71 / .13);
-            --pt-warning-border: rgb(255 181 71 / .36);
+            --pt-danger-soft: rgb(255 148 143 / .14);
+            --pt-danger-border: rgb(255 148 143 / .5);
+            --pt-warning-fg: var(--pt-gold);
+            --pt-warning-soft: rgb(255 209 92 / .14);
+            --pt-warning-border: rgb(255 209 92 / .5);
+
+            /* Sticker und Abriss-Kante */
+            --pt-card-edge: var(--pt-karte-rand);
+            --pt-card-ink: var(--pt-karte-tinte);
+            --pt-card-gold: linear-gradient(118deg, #FBCD3C 0 46%, #F3BA1F 46.5% 72%, #FBCD3C 72.5%);
+            --pt-perf: radial-gradient(circle at 8px 0, #020E0A 4.5px, transparent 5px);
+            --pt-arrow: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23F2F7EE'/%3E%3C/svg%3E");
 
             /* ---------- 3 · SKALEN ---------- */
-            --pt-radius-md: 10px;
-            --pt-radius-xl: 20px;
+            --pt-radius-md: 0px;
+            --pt-radius-xl: 0px;
             --pt-font-sans: Roboto, 'Segoe UI', Inter, system-ui, -apple-system, sans-serif;
-            --pt-font-mono: Roboto, 'Segoe UI', Inter, system-ui, -apple-system, sans-serif;
+            /* Schmale Systemschrift fuer Schlagzeilen und Zahlen: Android bringt
+               sie als sans-serif-condensed mit, Windows als Bahnschrift. */
+            --pt-font-mono: 'Roboto Condensed', sans-serif-condensed, 'Bahnschrift Condensed', Bahnschrift, 'Avenir Next Condensed', 'Arial Narrow', sans-serif;
+            --pt-font-display: var(--pt-font-mono);
             --pt-text-xs: 12px;
-            --pt-text-md: 14px;
-            --pt-text-lg: 17px;
-            --pt-text-2xl: 24px;
-            --pt-text-3xl: 24px;
+            --pt-text-md: 15px;
+            --pt-text-lg: 20px;
+            --pt-text-2xl: 26px;
+            --pt-text-3xl: 44px;
+            --pt-text-4xl: 36px;
             --pt-weight-medium: 600;
-            --pt-weight-bold: 600;
+            --pt-weight-bold: 700;
+            --pt-weight-black: 900;
             /* Ein Schatten (Blatt); der Rest ist aus - als Null-Schatten, weil
                die Tokens in Komma-Listen stehen ("none, none" waere ungueltig). */
             --pt-shadow-1: 0 0 0 0 rgb(0 0 0 / 0);
             --pt-shadow-2: 0 8px 24px rgb(0 0 0 / .5);
             --pt-shadow-3: 0 -12px 40px rgb(0 0 0 / .55);
+            --pt-shadow-card: 0 2px 6px rgb(0 0 0 / .45);
             --pt-shadow-side: -16px 0 48px rgb(0 0 0 / .5);
             --pt-highlight: inset 0 0 0 0 rgb(0 0 0 / 0);
             --pt-glow-accent: 0 0 0 0 rgb(0 0 0 / 0);
@@ -6806,15 +6833,63 @@
             --pt-dur-slow: 220ms;
 
             /* ---------- 4 · KOMPONENTEN ---------- */
-            --pt-header-h: 44px;
+            --pt-header-h: 24px;                      /* Griff und Version; die Knoepfe haengen in die Zeile der Orte */
+            --pt-tabs-h: 48px;
+            --pt-tools-w: 124px;                      /* Lupe, Zahnrad, Schliessen */
             --pt-row-h: 52px;                         /* Finger; mit Maus 44 (siehe unten) */
-            --pt-main-h: 52px;                        /* Hauptaktion; mit Maus 46 */
+            --pt-main-h: 56px;                        /* Hauptaktion; mit Maus 48 */
             --pt-sheet-mini: 20vh;
             --pt-sheet-half: 60vh;
             --pt-sheet-full: 92vh;
             --pt-hold: 600ms;
-            --pt-fab-h: 48px;
+            --pt-fab-h: 56px;
             --pt-fab-img: 40px;
+        }
+        /* Helle Ausgabe (Schalter unter Einstellungen › System): NUR Rollen. */
+        :root[data-pt-look="hell"] {
+            --pt-bg-sunken: var(--pt-minze-1);
+            --pt-bg-base: var(--pt-minze-0);
+            --pt-bg-glass: var(--pt-minze-0);
+            --pt-bg-surface: var(--pt-minze-2);
+            --pt-bg-raised: var(--pt-minze-2);
+            --pt-bg-raised-hover: var(--pt-weiss);
+            --pt-bg-select: var(--pt-rasen-1);
+            --pt-inv-fg: var(--pt-minze-0);
+            --pt-inv-muted: var(--pt-kreide-2);
+            --pt-inv-accent: var(--pt-volt);
+            --pt-inv-warning: var(--pt-gold);
+            --pt-inv-danger: var(--pt-rot);
+            --pt-inv-line: rgb(242 247 238 / .3);
+            --pt-fg-default: var(--pt-rasen-1);
+            --pt-fg-secondary: var(--pt-rasen-1);
+            --pt-fg-muted: var(--pt-rasen-5);
+            --pt-fg-subtle: var(--pt-rasen-5);
+            --pt-fg-on-accent: var(--pt-weiss);
+            --pt-border-subtle: rgb(6 40 28 / .2);
+            --pt-border-default: rgb(6 40 28 / .45);
+            --pt-border-strong: var(--pt-rasen-1);
+            --pt-accent: var(--pt-rasen-4);
+            --pt-accent-hover: var(--pt-rasen-6);
+            --pt-accent-press: var(--pt-rasen-6);
+            --pt-accent-soft: rgb(10 107 63 / .12);
+            --pt-accent-border: rgb(10 107 63 / .5);
+            --pt-action: var(--pt-rasen-4);
+            --pt-action-hover: var(--pt-rasen-6);
+            --pt-action-press: var(--pt-rasen-6);
+            --pt-fg-on-action: var(--pt-weiss);
+            --pt-info-fg: var(--pt-rasen-3);
+            --pt-info-soft: var(--pt-minze-1);
+            --pt-info-border: rgb(6 40 28 / .45);
+            --pt-danger-fg: var(--pt-rot-dunkel);
+            --pt-danger-soft: rgb(179 38 30 / .1);
+            --pt-danger-border: rgb(179 38 30 / .5);
+            --pt-warning-fg: var(--pt-gold-dunkel);
+            --pt-warning-soft: rgb(127 74 0 / .12);
+            --pt-warning-border: rgb(127 74 0 / .5);
+            --pt-state-hover: rgb(6 40 28 / .07);
+            --pt-state-press: rgb(6 40 28 / .14);
+            --pt-perf: radial-gradient(circle at 8px 0, #53625A 4.5px, transparent 5px);
+            --pt-arrow: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%2306281C'/%3E%3C/svg%3E");
         }
         /* ------------------------------------------------------------------
            EINSTIEG: FAB und der Knopf in EAs Aktionsleiste
@@ -7102,7 +7177,7 @@
             -webkit-appearance:none; -moz-appearance:none; appearance:none;
             color-scheme: dark; cursor:pointer;
             padding-right:28px; text-overflow:ellipsis;
-            background-image:url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%2300e0b8'/%3E%3C/svg%3E");
+            background-image:var(--pt-arrow);
             background-repeat:no-repeat;
             background-position:right 10px center;
         }
@@ -8478,6 +8553,151 @@
             color:var(--pt-fg-default); font:inherit; font-size:var(--pt-type-body);
         }
         #sbc-opt-cmd7-q:focus { outline:none; border-color:var(--pt-accent); }
+        /* ------------------------------------------------------------------
+           SAMMELALBUM (v6.69.0): Grundbausteine der neuen Optik - Kanten statt
+           Rundungen, Linien statt Kaesten, schmale kursive Schlagzeilen, Auswahl =
+           umgekehrte Flaeche. Nur Aussehen: IDs, Attribute und Ablaeufe bleiben.
+           Gewinnt wie die Huelle ueber die REIHENFOLGE.
+           ------------------------------------------------------------------ */
+        #sbc-opt-panel, #sbc-opt-vorlagen, #sbc-opt-progress, #sbc-opt-vl-topbar, #sbc-opt-fab, .sbc-opt-toast { font-stretch:condensed; }
+        #sbc-opt-panel, #sbc-opt-vorlagen { font-stretch:normal; }
+        :root[data-pt-look="hell"] #sbc-opt-panel select { color-scheme:light; }
+        /* Kopf: Streifen mit Griff und Version; Lupe, Zahnrad und Schliessen haengen in die Zeile der Orte */
+        .sbc-opt-header { z-index:4; align-items:flex-start; padding:0 var(--pt-space-1) 0 var(--pt-gutter); font-size:var(--pt-type-meta); }
+        .sbc-opt-header > span:first-child { line-height:var(--pt-header-h); white-space:nowrap; }
+        .sbc-opt-header .sbc-opt-ver { font-family:inherit; font-size:var(--pt-type-meta); }
+        .sbc-opt-header > #sbc-opt-find, .sbc-opt-header > #sbc-opt-gear, .sbc-opt-header > #sbc-opt-close {
+            height:var(--pt-tabs-h); margin-top:var(--pt-header-h); color:var(--pt-fg-default);
+        }
+        .sbc-opt-header > #sbc-opt-gear[aria-pressed="true"], .sbc-opt-header > #sbc-opt-find[aria-pressed="true"] { color:var(--pt-accent); }
+        #sbc-opt-panel[data-size-mode="hoehe"] #sbc-opt-size::before { width:44px; margin-left:-22px; background:var(--pt-border-strong); }
+        .sbc-opt-body { padding-top:0; }
+        /* Orte */
+        .sbc-opt-tabs { min-height:var(--pt-tabs-h); padding-right:var(--pt-tools-w); margin:0 0 var(--pt-space-1); border-bottom-color:var(--pt-border-strong); z-index:3;
+            box-shadow: calc(-1 * var(--pt-gutter)) 0 0 0 var(--pt-bg-base), var(--pt-gutter) 0 0 0 var(--pt-bg-base); }
+        #sbc-opt-panel[data-size-mode="hoehe"] .sbc-opt-tabs { touch-action:none; }
+        .sbc-opt-tab-btn { min-width:0; min-height:var(--pt-tabs-h); font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-title); line-height:1; color:var(--pt-fg-muted); white-space:nowrap; }
+        .sbc-opt-tab-btn.on::after { left:var(--pt-space-1); right:var(--pt-space-1); bottom:0; height:5px; border-radius:0; background:var(--pt-border-strong); }
+        #sbc-opt-panel[data-view7] #sbc-opt-tab-akt { gap:0; }
+        #sbc-opt-akt-n:not(:empty) { position:absolute; top:var(--pt-space-1); right:-14px; font-family:var(--pt-font-sans); font-style:normal; }
+        #sbc-opt-tab-loesen[data-neu]::before { right:-2px; width:8px; height:8px; }
+        /* Schlagzeile der Ansicht: Name gross, Einzelheiten darunter */
+        .sbc-opt-ctxline { align-items:flex-end; flex-wrap:wrap; gap:0 var(--pt-space-3); padding:var(--pt-space-2-5) 0 var(--pt-space-3); }
+        #sbc-opt-panel .sbc-opt-ctxline > #sbc-opt-back7.sbc-opt-btn { order:-1; flex:0 0 100%; min-height:var(--pt-control-h); align-items:center; justify-content:flex-start; margin:calc(-1 * var(--pt-space-2-5)) 0 calc(-1 * var(--pt-space-2)); }
+        .sbc-opt-ctxline > .grow { flex:1 1 0; }
+        #sbc-opt-ctx-title {
+            display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:2; overflow:hidden; overflow-wrap:anywhere;
+            padding:0 var(--pt-space-1) var(--pt-space-0-5) 0; font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black);
+            font-size:var(--pt-type-hero); line-height:1; letter-spacing:-.015em; animation: pt-druck .35s cubic-bezier(.6, 0, .2, 1);
+        }
+        #sbc-opt-ctx-sub { display:block; line-height:var(--pt-leading-normal); }
+        #sbc-opt-ctx-sub:empty { display:none; }
+        .sbc-opt-ctxline > .sbc-opt-meta { max-width:45%; line-height:var(--pt-leading-normal); text-align:right; }
+        /* Umschalter: ein Rahmen, Trennlinien, das Gewaehlte ist umgekehrt */
+        .sbc-opt-chips { padding:0; gap:0; background:transparent; border-color:var(--pt-border-strong); }
+        .sbc-opt-chip { min-height:42px; color:var(--pt-fg-default); font-weight:var(--pt-weight-medium); }
+        .sbc-opt-chip + .sbc-opt-chip { border-left:1px solid var(--pt-border-strong); }
+        .sbc-opt-chip.on, .sbc-opt-chip.on:hover { background:var(--pt-bg-select); color:var(--pt-inv-fg); box-shadow:none; }
+        .sbc-opt-chip.on .sbc-opt-chip-net { color:inherit; }
+        .sbc-opt-chips-sm .sbc-opt-chip { min-height:var(--pt-control-h); }
+        .sbc-opt-chip:focus-visible, .sbc-opt-tab-btn:focus-visible { outline-offset:-3px; }
+        .sbc-opt-chip:active { transform:none; background:var(--pt-state-press); }
+        #sbc-opt-batch-chips .sbc-opt-chip, #sbc-opt-minrating-chips .sbc-opt-chip { font-family:var(--pt-font-display); font-weight:var(--pt-weight-bold); font-size:var(--pt-type-title); }
+        /* Knoepfe */
+        .sbc-opt-btn.primary:where(:not(.sbc-opt-rowbtn)), .sbc-opt-btn.danger, .sbc-opt-btn.plan, .sbc-opt-btn.blue {
+            font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-title); line-height:1.05; letter-spacing:0;
+        }
+        .sbc-opt-btn.ghost:where(:not(.sbc-opt-rowbtn)) { box-shadow: inset 0 0 0 1px var(--pt-border-strong); }
+        .sbc-opt-btn.primary.is-blocked { color:var(--pt-fg-muted); }
+        .sbc-opt-btn.sbc-opt-rowbtn { font-weight:var(--pt-weight-bold); }
+        .sbc-opt-btn[data-hold]::after { font-family:var(--pt-font-sans); font-style:normal; }
+        /* Fuss: dicke Linie, Schritt klein darueber; ueber dem Kopf, damit eine Freigabe auch ihn abdunkelt */
+        #sbc-opt-foot { z-index:5; }
+        #sbc-opt-actbar:not([hidden]) { border-top:3px solid var(--pt-border-strong); padding-top:var(--pt-space-2); }
+        #sbc-opt-act-step { margin-bottom:var(--pt-space-1-5); color:var(--pt-fg-muted); }
+        #sbc-opt-act { font-size:var(--pt-type-title); }
+        /* Abschnitte und Listen */
+        .sbc-opt-head { align-items:flex-end; padding-bottom:var(--pt-space-1); border-bottom:3px solid var(--pt-border-strong); font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-title); line-height:1.1; }
+        .sbc-opt-head .count { font-family:var(--pt-font-sans); font-style:normal; font-size:var(--pt-type-label); color:var(--pt-fg-muted); }
+        .sbc-opt-head .sbc-opt-btn, .sbc-opt-head .sbc-opt-tag { font-family:var(--pt-font-sans); font-style:normal; }
+        .sbc-opt-group-title, .sbc-opt-set7-title, .sbc-opt-vl-head { font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-title); line-height:1.1; color:var(--pt-fg-default); }
+        .sbc-opt-set7-title { margin-top:var(--pt-space-6); padding-bottom:var(--pt-space-1); border-bottom:3px solid var(--pt-border-strong); }
+        .sbc-opt-set7-group > .sbc-opt-details-toggle:first-of-type > summary { border-top:none; }
+        .sbc-opt-fb-row, .sbc-opt-item, .sbc-opt-batch-round { border-bottom-color:var(--pt-border-default); }
+        .sbc-opt-fb-price, .sbc-opt-item-num, .sbc-opt-item-title.sbc-opt-fb-price { font-family:var(--pt-font-display); font-weight:var(--pt-weight-bold); letter-spacing:-.01em; color:var(--pt-fg-default); }
+        .sbc-opt-item-title.sbc-opt-fb-price { font-size:var(--pt-type-num); line-height:1.1; }
+        .sbc-opt-item-num { font-size:var(--pt-type-title); line-height:1.1; }
+        #sbc-opt-gallery-result .sbc-opt-fb-price { font-family:var(--pt-font-sans); font-size:var(--pt-type-body); font-weight:var(--pt-weight-bold); letter-spacing:0; }
+        .sbc-opt-gal-line .bar, .sbc-opt-bar { box-shadow: inset 0 0 0 1px var(--pt-border-default); background:transparent; border-radius:0; }
+        .sbc-opt-gal-line .fill, .sbc-opt-bar-fill { background:var(--pt-fg-default); border-radius:0; }
+        .sbc-opt-tag { padding:0; box-shadow:none; background:transparent; text-transform:none; letter-spacing:0; color:var(--pt-fg-secondary); }
+        .sbc-opt-tag.ok, .sbc-opt-tag.best { background:transparent; color:var(--pt-fg-default); }
+        .sbc-opt-tag.warn { background:transparent; color:var(--pt-warning-fg); }
+        /* Gewaehlte Zeile: ganze Flaeche umgekehrt. Die Rollen werden an der Zeile
+           umgelegt, damit jeder Text darin lesbar bleibt - ohne eigene Regeln je Element. */
+        #sbc-opt-panel[data-act7] .is-picked:where([role="radio"], .sbc-opt-row7) {
+            --pt-fg-default:var(--pt-inv-fg); --pt-fg-secondary:var(--pt-inv-fg); --pt-fg-muted:var(--pt-inv-muted); --pt-fg-subtle:var(--pt-inv-muted);
+            --pt-accent:var(--pt-inv-accent); --pt-warning-fg:var(--pt-inv-warning); --pt-danger-fg:var(--pt-inv-danger);
+            --pt-border-subtle:var(--pt-inv-line); --pt-border-default:var(--pt-inv-line); --pt-border-strong:var(--pt-inv-fg);
+            background:var(--pt-bg-select); color:var(--pt-inv-fg);
+        }
+        #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"], #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-result > details[role="radio"] { padding:var(--pt-space-2-5) 0; }
+        #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"].is-picked, #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-result > details[role="radio"].is-picked { padding:var(--pt-space-3) var(--pt-space-2-5); }
+        #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"]::before, #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-result > details[role="radio"]::before { content:none; }
+        #sbc-opt-panel[data-act7] .sbc-opt-fb-row:not(.is-picked) .sbc-opt-fb-price, #sbc-opt-panel[data-act7] #sbc-opt-gallery-result .sbc-opt-fb-row:not(.is-picked) .sbc-opt-rowbtn { color:var(--pt-fg-default); }
+        /* Auswahl-Zeilen (Start, Packs) sind Listenzeilen, keine Kaesten */
+        .sbc-opt-btn.ghost.sbc-opt-row7 { margin:0; padding:0; box-shadow:none; border-bottom:1px solid var(--pt-border-default); font-size:var(--pt-type-body); }
+        .sbc-opt-btn.ghost.sbc-opt-row7.is-picked { padding:0 var(--pt-space-2-5); box-shadow:none; }
+        /* Felder und Schalter */
+        #sbc-opt-panel input[type=number], #sbc-opt-panel input[type=text], #sbc-opt-panel select, #sbc-opt-cmd7-q { background-color:transparent; }
+        #sbc-opt-panel select option { background:var(--pt-bg-base); }
+        .sbc-opt-switch .track { flex-basis:44px; width:44px; height:24px; border-radius:0; background:transparent; box-shadow: inset 0 0 0 1px var(--pt-border-strong); }
+        .sbc-opt-switch .track::after { border-radius:0; top:4px; left:4px; width:16px; height:16px; background:var(--pt-fg-default); }
+        .sbc-opt-switch input:checked + .track { background:var(--pt-accent); }
+        .sbc-opt-switch input:checked + .track::after { transform: translateX(20px); background:var(--pt-fg-on-accent); }
+        /* Freigabe: Abriss-Coupon */
+        .sbc-opt-confirm { border-color:var(--pt-border-strong); }
+        .sbc-opt-confirm-title { font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-num); line-height:1.05; }
+        #sbc-opt-foot > .sbc-opt-confirm { padding-top:var(--pt-space-5); border-width:0; background:var(--pt-perf) 0 0 / 16px 6px repeat-x, var(--pt-bg-raised); }
+        .sbc-opt-confirm-facts > div { align-items:baseline; border-bottom:1px solid var(--pt-border-subtle); padding:var(--pt-space-1-5) 0; }
+        .sbc-opt-confirm-facts > div:first-child { border-bottom:3px solid var(--pt-border-strong); }
+        .sbc-opt-confirm-facts b { font-weight:var(--pt-weight-bold); font-size:var(--pt-type-title); }
+        .sbc-opt-confirm-facts > div:first-child b { font-size:var(--pt-type-num); }
+        .sbc-opt-confirm-actions .sbc-opt-btn { min-height:var(--pt-main-h); }
+        /* Ebenen (Einstellungen, Alle Aktionen, Vorlagen): ihr Kopf steht in der Zeile der Orte */
+        .sbc-opt-set7-top, #sbc-opt-panel #sbc-opt-vorlagen .sbc-opt-vl-head {
+            position:sticky; top:var(--pt-header-h); z-index:3; box-sizing:border-box; min-height:var(--pt-tabs-h); margin:0 0 var(--pt-space-2); padding-right:var(--pt-tools-w);
+            background:var(--pt-bg-base); border-bottom:1px solid var(--pt-border-strong);
+        }
+        .sbc-opt-set7-top b { font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); }
+        #sbc-opt-panel #sbc-opt-vorlagen .sbc-opt-vl-box { padding-top:0; }
+        /* Schliessen der Vorlagen als Wort - daneben steht das ✕ des Blatts */
+        #sbc-opt-panel #sbc-opt-vorlagen .sbc-opt-vl-x { margin:0; min-height:var(--pt-control-h); font-size:0; }
+        #sbc-opt-panel #sbc-opt-vorlagen .sbc-opt-vl-x::after { content:'Fertig'; font-family:var(--pt-font-sans); font-style:normal; font-weight:var(--pt-weight-medium); font-size:var(--pt-type-label); text-decoration:underline; text-underline-offset:3px; }
+        #sbc-opt-panel .sbc-opt-body #sbc-opt-cmd7-q { position:sticky; top:calc(var(--pt-header-h) + var(--pt-tabs-h) + var(--pt-space-2)); z-index:2; margin-bottom:var(--pt-space-3); border-color:var(--pt-border-strong); background-color:var(--pt-bg-base); }
+        #sbc-opt-hallo7 { margin-top:calc(var(--pt-tabs-h) + var(--pt-space-1)); }
+        /* Laufleiste */
+        #sbc-opt-progress, #sbc-opt-vl-topbar { border-bottom:3px solid var(--pt-border-strong); }
+        #sbc-opt-progress .p-title { font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-title); line-height:1.15; }
+        #sbc-opt-progress .p-bar { height:4px; border-radius:0; }
+        #sbc-opt-progress .p-fill { border-radius:0; }
+        #sbc-opt-vl-topbar .sbc-opt-btn { min-height:var(--pt-control-h); border-radius:0; font-size:var(--pt-type-body); }
+        .sbc-opt-toast { border-color:var(--pt-border-strong); }
+        /* Unser Knopf an EAs Kachel steht auf EAs Grund - eigene Flaeche, damit er in beiden Ausgaben lesbar ist */
+        .sbc-opt-tilebtn { background:var(--pt-bg-base); opacity:.9; }
+        /* Einstiegs-Knopf: Schild mit aufgeklebtem Sticker */
+        #sbc-opt-fab {
+            overflow:visible; border-radius:0; border-color:var(--pt-border-strong); padding:0 var(--pt-space-2); rotate:-2.5deg;
+            font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-num); line-height:1;
+        }
+        #sbc-opt-fab::before {
+            content:''; position:absolute; left:var(--pt-space-1-5); top:-5px; width:48px; height:62px; box-sizing:border-box; rotate:-1.5deg;
+            border:3px solid var(--pt-card-edge); border-radius:var(--pt-radius-xs); background:var(--pt-card-gold); box-shadow:var(--pt-shadow-card);
+        }
+        #sbc-opt-fab img { position:relative; }
+        #sbc-opt-fab-word:not(:empty) { position:relative; padding:0 var(--pt-space-2) 0 var(--pt-space-1); }
+        #sbc-opt-fab-n:not(:empty) { font-family:var(--pt-font-sans); font-style:normal; }
+        @keyframes pt-druck { from { clip-path:inset(0 100% 0 0); } to { clip-path:inset(0 0 0 0); } }
         @keyframes pt7-leiste { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
         @keyframes pt7-fuss { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:none; } }
         @keyframes pt7-wackel { 0%, 100% { transform:none; } 30% { transform:translateX(-4px); } 60% { transform:translateX(4px); } }
@@ -8487,6 +8707,7 @@
         @media (prefers-reduced-motion: reduce) {
             :root { --pt-dur-fast: 0ms; --pt-dur-base: 0ms; --pt-dur-slow: 0ms; }
             #sbc-opt-panel.open { animation: none; }
+            #sbc-opt-ctx-title { animation: none; }
             :root #sbc-opt-panel[data-size-mode].open { animation: none; }
             :root #sbc-opt-fab:active, :root #sbc-opt-size::before { transform: none; transition: none; }
             #sbc-opt-fab, .sbc-opt-btn, .sbc-opt-chip, .sbc-opt-queuerow,
@@ -8504,7 +8725,7 @@
         }
         /* UI 7: mit Maus dichter (dasselbe Markup), Kopf etwas hoeher */
         @media (pointer: fine) {
-            :root { --pt-row-h: 44px; --pt-main-h: 46px; --pt-header-h: 48px; }
+            :root { --pt-row-h: 44px; --pt-main-h: 48px; }
         }
         `;
         const style = document.createElement('style');
@@ -8912,6 +9133,16 @@
             '<button type="button" class="sbc-opt-btn ghost" id="sbc-opt-hallo7-ok">Verstanden</button>';
     }
     /** Raste des Blatts am Handy: ohne gemerkte Wahl "halb" (EAs Kader bleibt sichtbar). */
+    // v6.69.0: helle oder dunkle Ausgabe. Standard (kein Eintrag, kaputter Wert, kein Speicher) = Nacht; gemerkt
+    // wird nur die Abweichung. Rein bis auf storage/root - das Attribut schaltet allein die Farb-Rollen im CSS um.
+    function lookLoad(storage) { try { return storage.getItem('sbcOptLook') === 'hell' ? 'hell' : 'nacht'; } catch (e) { return 'nacht'; } }
+    function lookSave(storage, look) {
+        try { if (look === 'hell') storage.setItem('sbcOptLook', 'hell'); else storage.removeItem('sbcOptLook'); } catch (e) {}
+    }
+    function lookApply(root, look) {
+        if (!root) return;
+        if (look === 'hell') root.setAttribute('data-pt-look', 'hell'); else root.removeAttribute('data-pt-look');
+    }
     function ui7SheetLoad(storage) {
         try {
             const v = storage.getItem('sbcOptPanelH');
@@ -9170,7 +9401,7 @@
         // v6.59.0 Etappe 5: KI-Verbindung (beide Schalter samt Adresse/Schluessel/Anleitung ziehen als EIN Block um:
         // die Klappe "Verbindung einrichten") und "Käufe im Chat freigeben". Das Protokoll steht jetzt in "Aktivität".
         { id: 'ki', title: 'KI', subs: [{ title: '', fields: ['mcp-chatok', 'relay-on', 'mcp-on'] }] },
-        { id: 'system', title: 'System', subs: [{ title: '', fields: ['poolcache', 'size'] }] },
+        { id: 'system', title: 'System', subs: [{ title: '', fields: ['look-hell', 'poolcache', 'size'] }] },
         // v6.61.3 (Rasmus 24.11.): Version, Bruecken-Status samt Installations-Link und die Technikzeile (API/SID/Services)
         { id: 'ueber', title: 'Über und Diagnose', subs: [{ title: '', fields: ['more-line', 'bridge-install', 'debug', 'diag'] }] }
     ];
@@ -10669,6 +10900,12 @@
             if (t !== btn && t && t.closest && t.closest('button, input, select, a, label')) return;
             sheet = { y: ev.clientY, h: panel.getBoundingClientRect().height, moved: false, id: ev.pointerId };
         });
+        // v6.69.0: der Kopf ist nur noch ein schmaler Streifen - die Zeile der Orte zieht das Blatt mit
+        // (erst ab 6 px Bewegung; ein Tipp auf einen Ort bleibt ein Tipp).
+        const tabsRow = panel.querySelector('.sbc-opt-tabs');
+        if (tabsRow && tabsRow.addEventListener) tabsRow.addEventListener('pointerdown', function (ev) {
+            if (mode() === 'hoehe') sheet = { y: ev.clientY, h: panel.getBoundingClientRect().height, moved: false, id: ev.pointerId };
+        });
         // v6.54.2: Bewegung und Loslassen am DOKUMENT hoeren - der Finger
         // verlaesst den schmalen Kopf schon beim ersten Schritt nach unten.
         const dragHost = doc && typeof doc.addEventListener === 'function' ? doc : header;
@@ -11585,6 +11822,10 @@
                         <div class="sbc-opt-row sbc-opt-withtip">
                             <label class="sbc-opt-toggle"><input type="checkbox" id="sbc-opt-poolcache" checked>Verein zwischenspeichern</label>
                             <button type="button" class="sbc-opt-tip" aria-label="Info: Verein zwischenspeichern" aria-expanded="false" data-tip="Nach dem Neuladen der Web App ist der Verein sofort wieder da.">i</button>
+                        </div>
+                        <div class="sbc-opt-row sbc-opt-withtip">
+                            <label class="sbc-opt-toggle"><input type="checkbox" id="sbc-opt-look-hell">Helle Oberfläche</label>
+                            <button type="button" class="sbc-opt-tip" aria-label="Info: Helle Oberfläche" aria-expanded="false" data-tip="Heller Grund mit dunkler Schrift. Aus = dunkler Rasen, angenehmer am Abend neben der dunklen Web App.">i</button>
                         </div>
                     </details>
                 </div>
@@ -12776,7 +13017,7 @@
         // v6.59.0: ausserhalb von "Loesen" nennt die Zeile den Ort (Start, Packs, Gebots-Helfer)
         let o = null;
         try { o = ptOrtLineNow(); } catch (e) { o = null; }
-        const title = o ? o.title : l.title, sub = o ? o.sub : l.sub, val = o ? o.val : v;
+        const title = o ? o.title : l.title, sub = String((o ? o.sub : l.sub) || '').replace(/^\s*·\s*/, ''), val = o ? o.val : v;
         if (tEl.textContent !== title) tEl.textContent = title;
         if (sEl.textContent !== sub) sEl.textContent = sub;
         if (vEl.textContent !== val) vEl.textContent = val;
@@ -32956,11 +33197,21 @@ const HybridSbcEa = (() => {
         if (document.getElementById('sbc-opt-fab')) return;
         noteScriptRun();
         injectStyles();
-        // UI 7: Attribut VOR dem Panelbau setzen (initPanelSize liest es).
+        // v6.69.0: helle Ausgabe VOR dem Panelbau setzen, sonst blitzt die Nacht-Ausgabe auf.
+        lookApply(document.documentElement, lookLoad(ptStore()));
         // v6.67.0: Reste der alten Oberflaeche im Speicher (Schalter, verschobene Panel-Position)
         try { ['sbcOptUi7', 'sbcOptPanelPos'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
         buildPanel();
         installLauncherDelegation();
+        const lookBox = document.getElementById('sbc-opt-look-hell');
+        if (lookBox) {
+            lookBox.checked = lookLoad(ptStore()) === 'hell';
+            lookBox.addEventListener('change', function () {
+                const look = lookBox.checked ? 'hell' : 'nacht';
+                lookSave(ptStore(), look);
+                lookApply(document.documentElement, look);
+            });
+        }
         // Rarity-Einstellungen aus localStorage herstellen. Sie MUESSEN ein
         // Neuladen ueberleben: die Seite entsteht bei jedem Login neu, und ein
         // Schutz-Modus, der dabei auf den Default zurueckfaellt, verbaut still

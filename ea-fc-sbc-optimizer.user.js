@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.74.0
+// @version      6.75.0
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.74.0';
+    const VERSION = '6.75.0';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -6837,6 +6837,8 @@
             --pt-ico-teams: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM12 8v7M8.5 11.5h7'/%3E%3C/svg%3E");
             --pt-ico-punkte: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8l1.2 2.7 2.8.3-2.1 1.9.6 2.8-2.5-1.5-2.5 1.5.6-2.8L8 11l2.8-.3z'/%3E%3C/svg%3E");
             --pt-ico-ablauf: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h10M4 12h7M4 18h7M16 11l5 4-5 4z'/%3E%3C/svg%3E");
+            --pt-ico-holen: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v12M7 10l5 5 5-5M4 20h16'/%3E%3C/svg%3E");
+            --pt-ico-suche: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5'/%3E%3C/svg%3E");
             --pt-perf: radial-gradient(circle at 8px 6px, #020E0A 4.5px, transparent 5px);
             --pt-arrow: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23F2F7EE'/%3E%3C/svg%3E");
 
@@ -9021,7 +9023,7 @@
         #sbc-opt-panel[data-view7="packs"][data-store] #sbc-opt-packsection:has(.sbc-opt-zug) { display:flex; flex-direction:column; }
         #sbc-opt-packsection:has(.sbc-opt-zug) > #sbc-opt-pack-result { order:-1; margin-bottom:var(--pt-space-5); }
         #sbc-opt-pack-result > .sbc-opt-head:first-child { margin-top:0; }
-        .sbc-opt-zug { display:flex; align-items:center; gap:var(--pt-space-2-5); min-height:40px; }
+        .sbc-opt-zug { border-bottom:1px solid var(--pt-border-subtle); display:flex; align-items:center; gap:var(--pt-space-2-5); min-height:40px; }
         .sbc-opt-zug > .sbc-opt-stk { flex:0 0 26px; max-width:26px; font-size:var(--pt-type-body); }
         .sbc-opt-zug > .n { flex:1 1 auto; min-width:0; color:var(--pt-fg-default); font-size:var(--pt-type-body); line-height:1.25; }
         .sbc-opt-zug > .z { flex:0 0 auto; max-width:45%; text-align:right; font-size:var(--pt-type-label); color:var(--pt-fg-muted); }
@@ -9047,6 +9049,84 @@
         #sbc-opt-protokoll-list .sbc-opt-dot.on { background-color:var(--pt-accent); }
         #sbc-opt-protokoll-list .sbc-opt-dot.warn { background-color:var(--pt-warning-fg); }
         #sbc-opt-protokoll-list .sbc-opt-dot.bad { background-color:var(--pt-danger-fg); }
+        /* Verein + Kauf (v6.75.0): Felder nebeneinander, Plaene wie die Loesungen - Preis und Sticker, nur der gewaehlte zeigt seine Karten */
+        #sbc-opt-hybrid { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); column-gap:var(--pt-space-2-5); }
+        #sbc-opt-hybrid > * { grid-column:1 / -1; min-width:0; }
+        #sbc-opt-hybrid > .sbc-opt-fieldrow { grid-column:auto; display:flex; flex-direction:column; align-items:stretch; gap:var(--pt-space-1); }
+        #sbc-opt-panel .sbc-opt-body #sbc-opt-hybrid > .sbc-opt-fieldrow > input { width:100%; min-width:0; font-family:var(--pt-font-display); font-weight:var(--pt-weight-bold); font-size:var(--pt-type-num); }
+        #sbc-opt-hybrid-club-result > .sbc-opt-head { margin-top:var(--pt-space-2); }
+        #sbc-opt-hybrid-club-result > .sbc-opt-dim { margin-bottom:var(--pt-space-2-5); font-size:var(--pt-type-meta); }
+        #sbc-opt-hybrid-club-result > details > summary { display:grid; grid-template-columns:minmax(0, 1fr) min(216px, 62%); align-items:center; gap:0 var(--pt-space-3); list-style:none; min-height:var(--pt-control-h); cursor:pointer; }
+        #sbc-opt-hybrid-club-result > details > summary::-webkit-details-marker { display:none; }
+        #sbc-opt-hybrid-club-result .preis { min-width:0; line-height:1.1; }
+        #sbc-opt-hybrid-club-result .preis > b { font-family:var(--pt-font-display); font-weight:var(--pt-weight-bold); font-size:var(--pt-type-num); letter-spacing:-.01em; white-space:nowrap; }
+        #sbc-opt-hybrid-club-result .preis > small { display:block; }
+        #sbc-opt-hybrid-club-result .preis > small, #sbc-opt-hybrid-club-result .punkte { font-size:var(--pt-type-meta); color:var(--pt-fg-muted); }
+        #sbc-opt-hybrid-club-result summary > .sbc-opt-stickers { grid-area:1 / 2 / span 2; justify-content:flex-end; }
+        #sbc-opt-hybrid-club-result .werte { font-size:var(--pt-type-label); color:var(--pt-fg-muted); }
+        #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-result > details[role="radio"]:not(.is-picked) > :not(summary) { display:none; }
+        #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-result > details[role="radio"].is-picked > summary { grid-template-columns:minmax(0, 1fr) auto; align-items:end; margin-bottom:var(--pt-space-2); }
+        #sbc-opt-hybrid-club-result > details.is-picked .preis > b { font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-sum); line-height:.95; }
+        #sbc-opt-hybrid-club-result > details.is-picked .punkte { grid-area:1 / 2; }
+        #sbc-opt-hybrid-club-result > details.is-picked summary > .sbc-opt-stickers { grid-area:2 / 1 / auto / -1; justify-content:flex-start; gap:3px; margin-top:var(--pt-space-3); }
+        #sbc-opt-hybrid-club-result > details.is-picked summary > .sbc-opt-stickers > .sbc-opt-stk { max-width:44px; aspect-ratio:29 / 40; font-size:var(--pt-type-title); }
+        #sbc-opt-tab-kaufen[data-mode="gebote"] > #sbc-opt-buy-line { display:none; }
+        /* Gebots-Helfer (v6.75.0): drei Kennzahlen, gewonnene Karten als Sticker, Aktionen als Kacheln */
+        #sbc-opt-bid-card > .sbc-opt-head { background:none; margin:0 0 var(--pt-space-2); padding:0; font-family:var(--pt-font-sans); font-style:normal; font-weight:var(--pt-weight-regular); font-size:var(--pt-type-label); color:var(--pt-fg-muted); }
+        #sbc-opt-bid-bild .zahlen { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:var(--pt-space-2); }
+        #sbc-opt-bid-bild .zahlen > div { display:flex; flex-direction:column; gap:var(--pt-space-1); padding:var(--pt-space-3); border-radius:var(--pt-radius-md); background:var(--pt-bg-tile); box-shadow:var(--pt-edge); font-size:var(--pt-type-meta); color:var(--pt-fg-muted); }
+        #sbc-opt-bid-bild .zahlen b { font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-hero); line-height:1; color:var(--pt-fg-default); }
+        #sbc-opt-bid-bild .zahlen small { font-size:var(--pt-type-body); color:var(--pt-fg-muted); }
+        #sbc-opt-bid-bild .stapel { display:flex; flex-wrap:wrap; gap:var(--pt-space-2) var(--pt-space-4); margin-top:var(--pt-space-3); }
+        #sbc-opt-bid-bild .stapel > span { display:flex; align-items:center; gap:var(--pt-space-1-5); font-size:var(--pt-type-body); font-weight:var(--pt-weight-semibold); }
+        #sbc-opt-bid-bild .stapel .sbc-opt-stk { flex:0 0 28px; max-width:28px; font-size:var(--pt-type-body); }
+        #sbc-opt-bid-card > #sbc-opt-bid-summary { display:none; }
+        #sbc-opt-bid-card { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); gap:var(--pt-space-2); }
+        #sbc-opt-bid-card > * { grid-column:1 / -1; min-width:0; margin-top:0; }
+        #sbc-opt-bid-card > :is(#sbc-opt-bid-collect, .sbc-opt-withtip) { grid-column:auto; }
+        #sbc-opt-bid-card > .sbc-opt-withtip { position:relative; align-items:stretch; }
+        :is(#sbc-opt-bid-plan, #sbc-opt-bid-collect, #sbc-opt-bid-search):not([hidden]) { display:flex; align-items:center; justify-content:flex-start; gap:var(--pt-space-3); margin:0; padding:var(--pt-space-3); text-align:left; line-height:1.2; }
+        #sbc-opt-bid-plan { min-height:56px; margin-top:var(--pt-space-2); }
+        :is(#sbc-opt-bid-collect, #sbc-opt-bid-search):not([hidden]) { flex-direction:column; align-items:flex-start; justify-content:space-between; min-height:92px; }
+        :is(#sbc-opt-bid-plan, #sbc-opt-bid-collect, #sbc-opt-bid-search)::before { content:''; flex:0 0 auto; width:26px; height:26px; background:var(--pt-accent); -webkit-mask:var(--ico) center / contain no-repeat; mask:var(--ico) center / contain no-repeat; }
+        #sbc-opt-bid-plan { --ico:var(--pt-ico-teams); }
+        #sbc-opt-bid-collect { --ico:var(--pt-ico-holen); }
+        #sbc-opt-bid-search { --ico:var(--pt-ico-suche); }
+        #sbc-opt-bid-card > .sbc-opt-withtip > .sbc-opt-tip { position:absolute; top:var(--pt-space-1); right:var(--pt-space-1); width:var(--pt-control-h); height:var(--pt-control-h); }
+        #sbc-opt-bid-card > .sbc-opt-result.show { margin-top:var(--pt-space-3); }
+        .sbc-opt-bid-row { margin:0; padding:var(--pt-space-1-5) 0; border-bottom:1px solid var(--pt-border-subtle); }
+        .sbc-opt-bid-row > .n > .sbc-opt-dim { display:block; font-size:var(--pt-type-meta); }
+        /* Vorlagen (v6.75.0): Tueten der Schritte, Name gross, unten Anzahl und Start */
+        .sbc-opt-vl-card { display:grid; grid-template-columns:auto minmax(0, 1fr) auto; align-items:center; gap:var(--pt-space-1) var(--pt-space-3); padding:var(--pt-space-3); border:none; border-radius:var(--pt-radius-md); background:var(--pt-bg-tile); box-shadow:var(--pt-edge); }
+        .sbc-opt-vl-card > * { grid-column:2 / -1; min-width:0; margin-top:0; }
+        .sbc-opt-vl-cardkopf { display:contents; }
+        .sbc-opt-vl-bild { grid-area:1 / 1 / span 2; display:flex; padding-right:var(--pt-space-1); }
+        .sbc-opt-vl-bild > .sbc-opt-tuete { flex:0 0 auto; width:40px; height:54px; margin:0; font-size:var(--pt-type-body); }
+        .sbc-opt-vl-bild > .sbc-opt-tuete + .sbc-opt-tuete { margin-left:-22px; transform:rotate(7deg); }
+        .sbc-opt-vl-bild > .sbc-opt-tuete:nth-child(3) { transform:rotate(14deg); }
+        .sbc-opt-vl-cardkopf > b { grid-area:1 / 2; min-width:0; align-self:end; white-space:normal; font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-num); line-height:1.05; }
+        .sbc-opt-vl-cardkopf > .sbc-opt-vl-menu { grid-area:1 / 3; justify-self:end; align-self:start; margin:calc(-1 * var(--pt-space-2)) calc(-1 * var(--pt-space-2)) 0 0; }
+        .sbc-opt-vl-card > .sbc-opt-vl-sum { grid-area:2 / 2 / auto / -1; align-self:start; font-size:var(--pt-type-label); line-height:1.35; }
+        .sbc-opt-vl-cardkopf > .sbc-opt-vl-anzahl { grid-area:3 / 1 / auto / span 2; justify-self:start; margin:var(--pt-space-2) 0 0; }
+        .sbc-opt-vl-anzahl > .sbc-opt-chip { min-height:var(--pt-control-h); min-width:44px; font-size:var(--pt-type-label); }
+        .sbc-opt-vl-cardkopf > .sbc-opt-vl-start { grid-area:3 / 3; justify-self:end; margin:var(--pt-space-2) 0 0; padding:var(--pt-space-2) var(--pt-space-4); }
+        .sbc-opt-vl-card:not(:has(.sbc-opt-vl-anzahl, .sbc-opt-vl-menu)) .sbc-opt-vl-start { grid-area:3 / 1 / auto / -1; justify-self:stretch; }
+        .sbc-opt-vl-card > :is(.sbc-opt-vl-avail, .sbc-opt-vl-last) { grid-column:1 / -1; }
+        .sbc-opt-vl-tools { margin-top:var(--pt-space-2); }
+        .sbc-opt-btn[data-act="vl-neu"] { min-height:56px; background:transparent; border:1px dashed var(--pt-fg-muted); box-shadow:none; }
+        .sbc-opt-vl-step { padding:var(--pt-space-3); border:none; background:var(--pt-bg-tile); box-shadow:var(--pt-edge); }
+        .sbc-opt-vl-stepnum { width:28px; height:36px; border-radius:var(--pt-radius-sm); border:2px solid var(--pt-card-edge); background:var(--pt-card-gold); color:var(--pt-card-ink); box-shadow:var(--pt-shadow-1); font-family:var(--pt-font-display); font-weight:var(--pt-weight-bold); font-size:var(--pt-type-title); box-sizing:border-box; }
+        .sbc-opt-vl-step .sbc-opt-vl-check { display:flex; align-items:center; gap:var(--pt-space-2-5); min-height:var(--pt-control-h); }
+        .sbc-opt-vl-check > input { flex:0 0 auto; width:20px; height:20px; margin:0; accent-color:var(--pt-accent); }
+        .sbc-opt-vl-profil { font-size:var(--pt-type-label); line-height:1.4; }
+        .sbc-opt-vl-log { position:relative; margin:0; padding:var(--pt-space-1-5) 0 var(--pt-space-1-5) var(--pt-space-5); border:none; border-radius:0; background:none; }
+        .sbc-opt-vl-log::before { content:''; position:absolute; left:3px; top:0; bottom:0; width:2px; background:var(--pt-border-default); }
+        .sbc-opt-vl-log::after { content:''; position:absolute; left:0; top:var(--pt-space-3); width:8px; height:8px; border-radius:var(--pt-radius-full); background:currentColor; }
+        .sbc-opt-vl-pause { position:relative; margin-top:var(--pt-space-3); padding:var(--pt-space-5) var(--pt-space-3) var(--pt-space-3); border:none; border-radius:0 0 var(--pt-radius-md) var(--pt-radius-md); background:var(--pt-perf) 0 -6px / 16px 14px repeat-x, var(--pt-fill-bar); box-shadow:var(--pt-shadow-2); }
+        .sbc-opt-vl-pausekopf { color:var(--pt-warning-fg); }
+        .sbc-opt-vl-pausekopf > b { display:block; margin:var(--pt-space-1) 0; font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-hero); line-height:1; color:var(--pt-fg-default); }
+        .sbc-opt-vl-pausekopf > span { font-weight:var(--pt-weight-semibold); }
+        .sbc-opt-vl-pause .sbc-opt-vl-tools > :is(.primary, .danger) { flex-basis:100%; }
         /* Karten: Glanz, Schatten, heben sich unter der Maus */
         .sbc-opt-stk:not(.leer) { box-shadow:var(--pt-lift-card); }
         .sbc-opt-stk.leer, .sbc-opt-karten-sum { background:var(--pt-bg-well); }
@@ -10494,7 +10574,10 @@
             const t = ev.target;
             if (!t || typeof t.closest !== 'function' || t.closest('button, a, input, label')) return;
             const d = t.closest('details');
-            if (d && d.parentNode === hres && d.querySelector('[data-hybrid-apply]')) ptActPickRow(d);
+            if (!d || d.parentNode !== hres || !d.querySelector('[data-hybrid-apply]')) return;
+            // v6.75.0: ein neu gewaehlter Plan zeigt immer seine Karten; erst der naechste Tipp klappt ihn zu
+            if (!d.classList.contains('is-picked') && t.closest('summary')) { ev.preventDefault(); d.open = true; }
+            ptActPickRow(d);
         });
         // v6.57.1: Anzahl (1 / N) und "Ganzes Set" - nur die Wahl, geplant und abgegeben wird ueber die echten Knoepfe.
         const chips = panel.querySelector('#sbc-opt-batch-chips'), cnt = panel.querySelector('#sbc-opt-batch-count'), setRow = panel.querySelector('#sbc-opt-set-row');
@@ -11775,6 +11858,7 @@
                 <div class="sbc-opt-section" id="sbc-opt-bid">
                     <div id="sbc-opt-bid-card">
                         <div class="sbc-opt-head"><span>Gebots-Helfer (Gold bis 600) <span class="sbc-opt-tag" id="sbc-opt-bid-hint">Mitlesen</span><button type="button" class="sbc-opt-tip" aria-label="Info: Mitlesen" aria-expanded="false" data-tip="Biete in der Web App von Hand (höchstens 600). PitTools merkt sich gewonnene Gold-Karten, sobald du die Transferziele öffnest – ohne eigene Anfrage an EA.">i</button></span></div>
+                        <div id="sbc-opt-bid-bild"></div>
                         <div class="sbc-opt-line sbc-opt-bid-summary" id="sbc-opt-bid-summary">Gewonnen: 0 Karten</div>
                         <div class="sbc-opt-line" id="sbc-opt-bid-pack" hidden></div>
                         <button type="button" class="sbc-opt-btn ghost" id="sbc-opt-bid-plan">Mit Gebots-Karten planen</button>
@@ -17160,19 +17244,24 @@ const HybridSbcEa = (() => {
     let hybridLast = null;
     function renderHybridPlans(result, oracle, name, budget, maxPurchases) {
         if (!result.plans.length) return warnHtml('Keine passende Mischung im geprüften Pool und Suchlimit gefunden. Geschützte Karten bleiben erhalten; andere Kaufkandidaten können helfen.');
-        let h = '<b>' + escapeHtml(name || 'Hybrid-SBC') + '</b><div class="sbc-opt-dim">Budget höchstens ' + budget +
+        let h = '<div class="sbc-opt-head"><span>' + escapeHtml(name || 'Hybrid-SBC') + '</span><span class="count">' + result.plans.length + (result.plans.length === 1 ? ' Plan' : ' Pläne') + '</span></div><div class="sbc-opt-dim">Budget höchstens ' + budget +
             ' Coins · maximal ' + maxPurchases + ' Nachkäufe. Begrenzte Kandidatensuche, kein globales Preisminimum. Einzel-SBC selbst abgeben.</div>';
         const baseline = result.plans.find(p => p.coins === 0);
         result.plans.forEach((p,i) => {
             const a = oracle.assess(p.players);
             const estimate = p.players.reduce((s,c) => s+(c.source === 'market' ? c.estimatedCoins : 0),0);
-            h += '<details open><summary><b>' + p.score + ' Materialpunkte · höchstens ' + p.coins + ' Nachkauf-Coins</b></summary>' +
-                '<div>' + p.purchases + ' Nachkäufe (~' + estimate + ' Coins) · ' + p.storage + ' Storage · Rating ' + a.rating + ' · Chemie ' + a.chemistry + '</div>' +
-                (baseline && p !== baseline ? '<div>' + (baseline.score-p.score) + ' Punkte weniger als ohne Nachkauf</div>' : '');
+            // v6.75.0: Preis gross, die elf als Sticker (Nachkaeufe sind leere Plaetze), darunter eine Zeile je Karte
+            const row = typeof stickerRowHtml === 'function' ? stickerRowHtml(p.players, p.players.map(c => c.source === 'market' ? null : c)) : '';
+            h += '<details open><summary><span class="preis"><b>' + (p.coins > 0 ? Number(p.coins).toLocaleString('de-DE') : 'Ohne Kauf') + '</b>' + (p.coins > 0 ? ' <small>Coins höchstens</small>' : '') + '</span>' + row +
+                '<span class="punkte">' + p.score + ' Materialpunkte</span></summary>' +
+                '<div class="werte">' + (p.purchases ? p.purchases + (p.purchases === 1 ? ' Nachkauf' : ' Nachkäufe') + ' (~' + estimate + ' Coins) · ' : '') + p.storage + ' Storage · Rating ' + a.rating + ' · Chemie ' + a.chemistry + '</div>' +
+                (baseline && p !== baseline ? '<div class="werte">' + (baseline.score-p.score) + ' Punkte weniger als ohne Nachkauf</div>' : '');
             p.players.forEach((c,slot) => {
                 const label = displayName({id:c.id,assetId:c.playerId,rating:c.rating,name:c.name,raw:JSON.parse(JSON.stringify(c.raw))});
-                h += '<div>' + (slot+1) + ': ' + escapeHtml(label) + ' · ' + c.rating + ' OVR · ' + c.score + ' Punkte · ' +
-                    (c.source === 'market' ? 'Nachkauf bis '+c.coins+' Coins' : c.source === 'storage' ? 'Storage' : 'Verein') + '</div>';
+                const buy = c.source === 'market';
+                h += '<div class="sbc-opt-zug"><span class="sbc-opt-stk ' + (buy || typeof stickerKind !== 'function' ? 'leer' : stickerKind(c.rating, c.raw && c.raw.rareflag)) + '">' + escapeHtml(c.rating) + '</span><span class="n">' +
+                    escapeHtml(label) + ' <span class="sbc-opt-dim">' + c.score + ' Punkte</span></span><span class="z">' +
+                    (buy ? 'Nachkauf bis '+c.coins+' Coins' : c.source === 'storage' ? 'Storage' : 'Verein') + '</span></div>';
             });
             h += '<button type="button" class="sbc-opt-btn primary" data-hybrid-apply="' + i + '">Diesen Plan eintragen</button></details>';
         });
@@ -17201,15 +17290,16 @@ const HybridSbcEa = (() => {
         if (!plan) return warnHtml(result.exhaustive
             ? 'Keine passende Vereinslösung aus den freigegebenen Karten gefunden. Geschützte Karten bleiben ausgeschlossen.'
             : 'Im Suchlimit keine passende Vereinslösung gefunden. Das bedeutet nicht, dass die SBC unlösbar ist.');
-        let html = '<b>' + escapeHtml(name || 'Gefundene Vereinslösung') + ' · ' + escapeHtml(String(plan.score)) + ' Materialpunkte</b>' +
+        let html = '<div class="sbc-opt-head"><span>' + escapeHtml(name || 'Gefundene Vereinslösung') + '</span><span class="count">' + escapeHtml(String(plan.score)) + ' Materialpunkte</span></div>' +
+            (typeof stickerRowHtml === 'function' ? stickerRowHtml(plan.players, plan.players, 'gross') : '') +
             '<div class="sbc-opt-dim">0 Nachkauf-Coins · Rating ' + escapeHtml(String(assessment.rating)) +
             ' · Chemie ' + escapeHtml(String(assessment.chemistry)) + ' · ' + plan.storage + ' Storage</div>';
         if (!result.exhaustive) html += '<div class="sbc-opt-dim">Suchlimit erreicht; weitere günstigere Lösungen können existieren.</div>';
-        html += '<div class="sbc-opt-batch-cards">';
-        plan.players.forEach(function (p, index) {
+        html += '<div>';
+        plan.players.forEach(function (p) {
             const label = displayName({ id: p.id, assetId: p.playerId, name: p.name, raw: JSON.parse(JSON.stringify(p.raw)), rating: p.rating });
-            html += '<div class="sbc-opt-batch-card"><span class="r">' + (index + 1) + '</span> ' + escapeHtml(label) +
-                ' <span class="src">' + p.rating + ' OVR · ' + p.score + ' Punkte · ' + (p.source === 'storage' ? 'Storage' : 'Verein') + '</span></div>';
+            html += '<div class="sbc-opt-zug"><span class="sbc-opt-stk ' + (typeof stickerKind === 'function' ? stickerKind(p.rating, p.raw && p.raw.rareflag) : 'leer') + '">' + escapeHtml(String(p.rating)) + '</span><span class="n">' + escapeHtml(label) +
+                ' <span class="sbc-opt-dim">' + p.score + ' Punkte</span></span><span class="z">' + (p.source === 'storage' ? 'Storage' : 'Verein') + '</span></div>';
         });
         return html + '</div><div class="sbc-opt-dim">Vorschau: Der Kader wurde nicht verändert. Eintragen und Hybrid-Nachkäufe folgen im nächsten Schritt.</div>';
     }
@@ -17434,7 +17524,8 @@ const HybridSbcEa = (() => {
             if (!responseOk(response)) throw Error('EA konnte den Kader nicht speichern. Bitte im Spiel prüfen.');
             hybridActionRunning(last); last.inserted = true;
             if (!hybridPitchMatches(last)) throw Error('Gespeicherter Kader entspricht nicht dem Plan. Bitte im Spiel prüfen.');
-            setHybridClubResult('<b>Plan eingetragen · '+last.selected.score+' Materialpunkte</b><div>'+last.selected.purchases+
+            setHybridClubResult('<div class="sbc-opt-head"><span>Plan eingetragen</span><span class="count">'+last.selected.score+' Materialpunkte</span></div>'+
+                (typeof stickerRowHtml === 'function' ? stickerRowHtml(last.selected.players, last.selected.players.map(c => c.source === 'market' ? null : c), 'gross') : '')+'<div>'+last.selected.purchases+
                 ' Konzept-Spieler · Nachkauf höchstens '+last.selected.coins+' Coins. Einzel-SBC selbst abgeben.</div>'+
                 (last.selected.purchases ? '<button type="button" class="sbc-opt-btn primary" id="sbc-opt-hybrid-buy">Geplante Nachkäufe prüfen und kaufen</button>' : ''));
             const button = ui.hybridClubResult.querySelector('#sbc-opt-hybrid-buy');
@@ -18503,18 +18594,27 @@ const HybridSbcEa = (() => {
         const by = bidByRating(inPool);
         const parts = Object.keys(by).map(Number).sort((a, b) => a - b).map(r => r + ': ' + by[r]);
         const w = bidWatchState;
-        return { won: inPool.length, stored: won.length, byRating: by,
+        return { won: inPool.length, stored: won.length, byRating: by, open: w ? w.open : null, total: w ? w.total : null,
                  text: 'Gewonnen: ' + inPool.length + ' Karten' + (parts.length ? ' (' + parts.join(' · ') + ')' : '') +
                        (w ? ' · offen: ' + w.open + ' Gebote · Transferziele ' + w.total + '/50' : ' · Transferziele: noch nicht gelesen') };
     }
     let bidCardTimer = null;
     function renderBidCardSoon() { if (bidCardTimer) return; bidCardTimer = setTimeout(function () { bidCardTimer = null; try { renderBidCard(); } catch (e) {} }, 300); }
+    /** v6.75.0 (rein): drei Kennzahlen und je Rating ein Sticker mit Anzahl. */
+    function bidBildHtml(s) {
+        const n = v => (v == null ? '–' : String(Number(v) || 0));
+        const by = s.byRating || {};
+        return '<div class="zahlen"><div><b>' + n(s.won) + '</b><span>gewonnen</span></div><div><b>' + n(s.open) + '</b><span>offene Gebote</span></div><div><b>' + n(s.total) + '<small>/50</small></b><span>Transferziele</span></div></div>' +
+            (s.won ? '<div class="stapel">' + Object.keys(by).map(Number).sort((a, b) => b - a).map(r => '<span><span class="sbc-opt-stk">' + r + '</span>× ' + by[r] + '</span>').join('') + '</div>' : '');
+    }
     function renderBidCard() {
         const el = document.getElementById('sbc-opt-bid-summary');
         if (!el) return;
         const sum = bidCardSummary();
         const t = sum.text;
         if (el.textContent !== t) el.textContent = t;
+        const bild = document.getElementById('sbc-opt-bid-bild'), bh = bidBildHtml(sum);
+        if (bild && bild.__h !== bh) { bild.__h = bh; bild.innerHTML = bh; }
         const chipN = document.getElementById('sbc-opt-buy-bidn'), nt = sum.won ? ' · ' + sum.won : '';
         if (chipN && chipN.textContent !== nt) chipN.textContent = nt;
         const pk = document.getElementById('sbc-opt-bid-pack');
@@ -18992,7 +19092,7 @@ const HybridSbcEa = (() => {
         rows.forEach(c => {
             const it = c.a.item || {};
             const mins = c.a.expires != null ? Math.max(0, Math.round(c.a.expires / 60)) : '?';
-            h += '<div class="sbc-opt-bid-row"><span>' + escapeHtml(it.rating + 'er Gold' + (it.assetId ? ' #' + it.assetId : '') + ' · aktuell ' + (c.a.currentBid || c.a.startingBid) + ' · ' + mins + ' min') + '</span>' +
+            h += '<div class="sbc-opt-bid-row sbc-opt-zug"><span class="sbc-opt-stk">' + escapeHtml(it.rating) + '</span><span class="n">aktuell ' + escapeHtml(c.a.currentBid || c.a.startingBid) + ' <span class="sbc-opt-dim">' + escapeHtml('noch ' + mins + ' min' + (it.assetId ? ' · #' + it.assetId : '')) + '</span></span>' +
                  (c.state ? '<span class="sbc-opt-dim">' + escapeHtml(c.state) + '</span>'
                           : '<button type="button" class="sbc-opt-btn ghost sbc-opt-bid-one" data-trade="' + escapeHtml(c.a.tradeId) + '">Bieten ' + c.amount + '</button>') + '</div>';
         });
@@ -30600,8 +30700,10 @@ const HybridSbcEa = (() => {
                             escapeHtml(v.id) + ':' + c + '">' + c + '\u00d7</button>';
                     }).join('') + '</div>';
             })();
+            // v6.75.0: je Schritt eine Tuete (hoechstens drei), nur Bild - Namen und Anzahl stehen darunter
+            const bild = typeof ptPackBild === 'function' ? '<span class="sbc-opt-vl-bild">' + (v.steps || []).slice(0, 3).map(function (st) { return ptPackBild(st.setName); }).join('') + '</span>' : '';
             h += '<div class="sbc-opt-vl-card' + (avail.aus ? ' aus' : '') + '">' +
-                '<div class="sbc-opt-vl-cardkopf"><b>' + escapeHtml(v.name) + '</b>' +
+                '<div class="sbc-opt-vl-cardkopf">' + bild + '<b>' + escapeHtml(v.name) + '</b>' +
                 chipsHtml +
                 '<button class="sbc-opt-btn primary sbc-opt-vl-start" data-act="vl-start:' +
                 escapeHtml(v.id) + '"' + (avail.aus ? ' disabled title="Heute nicht mehr verf\u00fcgbar"' : '') +
@@ -30746,8 +30848,8 @@ const HybridSbcEa = (() => {
     }
     function vorlagenPauseHtml(step, gate) {
         let h = '<div class="sbc-opt-vl-pausekopf">\u26a0 \u201e' +
-            escapeHtml(step.setName) + '\u201c: ' + gate.planned + ' von ' +
-            gate.want + ' geplant \u00b7 Confidence ' + gate.pc.score + '%</div>';
+            escapeHtml(step.setName) + '\u201c <b>' + gate.planned + ' von ' +
+            gate.want + ' geplant</b> <span>Confidence ' + gate.pc.score + '%</span></div>';
         for (const l of gate.pc.lines) {
             h += '<div class="sbc-opt-batch-round ' +
                 (l.level === 'error' ? 'sbc-opt-batch-bad' : 'sbc-opt-batch-warn') +

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.77.1
+// @version      6.77.2
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.77.1';
+    const VERSION = '6.77.2';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -587,6 +587,28 @@
             else if (!isNaN(st)) s.lastNonOk = { status: st, at: s.lastAt };
         } catch (e) {}
     }
+    // [SETLIST-BEGIN]
+    // v6.77.2: sbs/setId/{id}/challenges vertraegt nur etwa EINE Anfrage je
+    // Sekunde (gemessen in v6.77.1). Nach einer Abgabe liest PitTools dort EAs
+    // Zaehler; der Kachel-Tap direkt danach liess EAs Oberflaeche dieselbe
+    // Adresse 0,2 s spaeter noch einmal laden -> 429 und EAs Fehlermeldung vor
+    // jeder zweiten Runde (Report 27.12.). Gemerkt werden eigene UND EAs Anfragen.
+    const SET_LIST_GAP_MS = 1700;
+    const setListSeen = { at: 0, eaAt: 0, eaStatus: null };
+    function setListNote(status, own, now) {
+        setListSeen.at = now;
+        if (!own) { setListSeen.eaAt = now; setListSeen.eaStatus = Number(status); }
+    }
+    /** Wie lange noch warten, bis EA dieselbe Liste wieder hergibt? 0 = sofort. */
+    function setListWaitMs(now) {
+        const since = now - setListSeen.at;
+        return (since >= 0 && since < SET_LIST_GAP_MS) ? SET_LIST_GAP_MS - since : 0;
+    }
+    /** Hat EA die Liste, die SEINE Oberflaeche nach dem Tap (tapAt) lud, abgewiesen? */
+    function setListRejected(tapAt) {
+        return tapAt > 0 && setListSeen.eaAt >= tapAt && [426, 429, 503, 512, 521].indexOf(setListSeen.eaStatus) > -1;
+    }
+    // [SETLIST-END]
     // v5.15.0: JEDER sbs|sbc-Request als Zeile (Methode, Pfad mit maskierten
     // IDs, Status). Wenn EA die Streamlined-Ansicht freischaltet, steht hier
     // der Eintrage-/Abgabe-Weg, den EAs eigener Client benutzt - das ist die
@@ -602,6 +624,7 @@
             const path = u.replace(/^https?:\/\/[^/]+/, '').split('?')[0].replace(/\/\d+(?=\/|$)/g, '/{id}');
             const st = parseInt(status, 10);
             ring.push({ m: String(method || 'GET').toUpperCase(), p: path, s: isNaN(st) ? null : st, t: Date.now() });
+            if (String(method || 'GET').toUpperCase() === 'GET' && RE_SBC_SET_CHALLENGES.test(u)) setListNote(st, false, Date.now());
             if (ring.length > 25) ring.shift();
         } catch (e) {}
     }
@@ -3241,7 +3264,7 @@
             noteThrottle('GET ' + path + ' -> ' + (e.message || e));
             diagError('GET ' + path + ' -> ' + (e.message || e));
             throw e;
-        } finally { tmo.done(); }
+        } finally { tmo.done(); if (RE_SBC_SET_CHALLENGES.test(url)) setListNote(resp && resp.status, true, Date.now()); }
         if (!resp.ok) {
             // 401 heisst entweder "Session abgelaufen" ODER "zu schnell"
             // (Rate-Limit). Versuch 1: App-Re-Auth anstossen. Versuch 2:
@@ -28649,6 +28672,14 @@ const HybridSbcEa = (() => {
             return { ok: false, why: 'refreshView warf: ' + ((e && e.message) || e) };
         }
     }
+    /** Vor einem Kachel-Tap: Abstand zur letzten Listen-Anfrage halten. true = es wurde gewartet. */
+    async function setListGate(steps, t0) {
+        const w = setListWaitMs(Date.now());
+        if (!w) return false;
+        steps.push({ ms: Date.now() - t0, setListWait: w });
+        await batchWait(w);
+        return true;
+    }
     async function openNextInstance(plan) {
         const steps = [];
         // Bevor mehrfach auf eine Kachel getippt wird, die gar nicht mehr
@@ -28675,6 +28706,7 @@ const HybridSbcEa = (() => {
         // requestChallengesForSet ist raus: es lieferte freshId null und wird
         // nicht gebraucht, weil der Klick-Weg die frische Instanz mitbringt.
         let wentBack = false;
+        let tapAt = 0, rejects = 0;
         for (let i = 0; i < 60; i++) {          // 60 x 300ms = max ~18s
             dismissRewardPopup();
             syncSbcWithOpenChallenge();
@@ -28729,10 +28761,20 @@ const HybridSbcEa = (() => {
                 steps.push({ ms: Date.now() - t0, hubRefresh: hr });
                 if (hr.ok) await batchWait(900);
             }
+            // EA hat die Liste nach unserem Tap abgewiesen: nicht 6 s auf das
+            // regulaere Nachfassen warten, sondern kurz Luft lassen und neu tippen.
+            if (!ctrl && clicked && rejects < 3 && setListRejected(tapAt)) {
+                rejects++;
+                steps.push({ ms: Date.now() - t0, setListRejected: rejects });
+                await batchWait(2500 * rejects);
+                clicked = false; tapAt = 0;
+            }
             // Im Hub: Set-Kachel anklicken. Erster Versuch sofort, danach
             // gelegentlich nachfassen (die Kachelliste braucht manchmal einen
             // Moment, bis sie gerendert ist).
             if (!ctrl && (!clicked || i === 20 || i === 40)) {
+                // Abstand zur letzten Listen-Anfrage; ging waehrenddessen etwas auf, zaehlt das.
+                if (await setListGate(steps, t0) && findSbcController()) continue;
                 // Vor dem Tap aufraeumen: liegt noch ein Dialog oben, ignoriert
                 // EA den Kachel-Tap (Live-Bild: touchHandled true, nichts
                 // passiert, nach Neustart ging es wieder).
@@ -28742,6 +28784,7 @@ const HybridSbcEa = (() => {
                     steps.push({ ms: Date.now() - t0, popupClosed: pop });
                     await batchWait(500);
                 }
+                tapAt = Date.now();
                 let s1 = clickSetTile(plan);
                 // Nicht gefunden? Dann versteckt der Hub-Filter sie vielleicht
                 // (live: "Favourites" aktiv, gesuchte SBC nicht dabei).
@@ -30779,6 +30822,7 @@ const HybridSbcEa = (() => {
         const steps = [];
         const t0 = Date.now();
         let clicked = false, clickedTick = -1;
+        let tapAt = 0, rejects = 0;
         for (let i = 0; i < 50; i++) {          // 50 x 300ms = max ~15s
             dismissRewardPopup();
             syncSbcWithOpenChallenge();
@@ -30853,12 +30897,22 @@ const HybridSbcEa = (() => {
                              why: 'das Set hat mehrere Challenges - diesen Schritt als "Set komplett" einstellen' };
                 }
             }
+            // Wie in openNextInstance: Abweisung erkannt -> Luft lassen, neu tippen.
+            if (!ctrl && clicked && rejects < 3 && setListRejected(tapAt)) {
+                rejects++;
+                steps.push({ ms: Date.now() - t0, setListRejected: rejects });
+                await batchWait(2500 * rejects);
+                clicked = false; tapAt = 0;
+            }
             if (!ctrl && (!clicked || i === 20 || i === 40)) {
+                // Abstand zur letzten Listen-Anfrage; ging waehrenddessen etwas auf, zaehlt das.
+                if (await setListGate(steps, t0) && findSbcController()) continue;
                 const pop = popupState();
                 if (pop.overlays || (pop.shield && pop.shield.up)) {
                     dismissRewardPopup();
                     await batchWait(500);
                 }
+                tapAt = Date.now();
                 let s1 = clickSetTile({ setName: step.setName });
                 if (!s1.ok && (i === 3 || i === 20)) {
                     const f = clickAllFilter();

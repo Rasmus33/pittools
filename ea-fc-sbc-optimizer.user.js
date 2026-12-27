@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.73.0
+// @version      6.74.0
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.73.0';
+    const VERSION = '6.74.0';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -6830,6 +6830,13 @@
             --pt-card-black: linear-gradient(180deg, rgb(255 255 255 / .12), rgb(255 255 255 / 0) 45%), linear-gradient(118deg, #17181C 0 46%, #2B2D34 46.5% 72%, #17181C 72.5%);
             --pt-card-black-ink: var(--pt-gold);
             --pt-card-press: rgb(0 0 0 / .18);
+            /* v6.74.0: Symbole der Werkzeuge als Masken - die Farbe kommt von der Rolle */
+            --pt-ico-gebote: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M13 3l8 8M10 6l8 8M11.5 4.5l-5 5M19.5 12.5l-5 5M12 9.5l-8.5 8.5 2.5 2.5 8.5-8.5'/%3E%3C/svg%3E");
+            --pt-ico-listen: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20.6 13.4l-7.2 7.2a2 2 0 0 1-2.8 0L3 13V3h10l7.6 7.6a2 2 0 0 1 0 2.8zM7.5 7.5h.01'/%3E%3C/svg%3E");
+            --pt-ico-verein: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20V10M10 20V4M16 20v-7M22 20H2'/%3E%3C/svg%3E");
+            --pt-ico-teams: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM12 8v7M8.5 11.5h7'/%3E%3C/svg%3E");
+            --pt-ico-punkte: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8l1.2 2.7 2.8.3-2.1 1.9.6 2.8-2.5-1.5-2.5 1.5.6-2.8L8 11l2.8-.3z'/%3E%3C/svg%3E");
+            --pt-ico-ablauf: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h10M4 12h7M4 18h7M16 11l5 4-5 4z'/%3E%3C/svg%3E");
             --pt-perf: radial-gradient(circle at 8px 6px, #020E0A 4.5px, transparent 5px);
             --pt-arrow: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23F2F7EE'/%3E%3C/svg%3E");
 
@@ -8963,6 +8970,83 @@
         .sbc-opt-confirm-rows small { font-size:var(--pt-type-meta); color:var(--pt-fg-muted); }
         .sbc-opt-confirm-rows small.warn { color:var(--pt-warning-fg); }
         .sbc-opt-confirm-rows b { font-family:var(--pt-font-display); font-weight:var(--pt-weight-bold); font-size:var(--pt-type-title); color:var(--pt-fg-default); }
+        /* Start (v6.74.0): Bild links, darunter die Plaetze des Sets; Werkzeuge als Kacheln */
+        .sbc-opt-ico, :is(#sbc-opt-tools-sell, #sbc-opt-clubview, #sbc-opt-gauntlet-open, #sbc-opt-scorebuy)::before { flex:0 0 auto; width:26px; height:26px; background:var(--pt-accent); -webkit-mask:var(--ico) center / contain no-repeat; mask:var(--ico) center / contain no-repeat; }
+        .sbc-opt-ico.ablauf { --ico:var(--pt-ico-ablauf); }
+        .sbc-opt-ico.gebote { --ico:var(--pt-ico-gebote); }
+        #sbc-opt-tools-sell { --ico:var(--pt-ico-listen); }
+        #sbc-opt-clubview { --ico:var(--pt-ico-verein); }
+        #sbc-opt-gauntlet-open { --ico:var(--pt-ico-teams); }
+        #sbc-opt-scorebuy { --ico:var(--pt-ico-punkte); }
+        #sbc-opt-start7 .sbc-opt-row7 { min-height:56px; }
+        #sbc-opt-start7 .sbc-opt-row7 > :first-child { flex:0 0 auto; }
+        #sbc-opt-start7 .sbc-opt-row7 > .sbc-opt-meta { flex:1 1 0; max-width:none; text-align:right; }
+        #sbc-opt-start7 .sbc-opt-row7 > :nth-child(2) { flex:0 1 auto; max-width:75%; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:var(--pt-weight-semibold); }
+        #sbc-opt-start7 .sbc-opt-row7 > .sbc-opt-stk { max-width:none; width:34px; font-size:var(--pt-type-title); animation:pt-kleben .24s cubic-bezier(.2, .9, .3, 1) backwards; }
+        #sbc-opt-start7 .sbc-opt-row7 > .sbc-opt-ico { margin:0 var(--pt-space-1); }
+        #sbc-opt-start7 .sbc-opt-row7:has(> .sbc-opt-plaetze) { display:grid; grid-template-columns:auto minmax(0, 1fr) auto; gap:var(--pt-space-1) var(--pt-space-3); }
+        #sbc-opt-start7 .sbc-opt-row7:has(> .sbc-opt-plaetze) > .sbc-opt-stk { grid-row:1 / span 2; }
+        #sbc-opt-start7 .sbc-opt-row7:has(> .sbc-opt-plaetze) > .sbc-opt-meta { grid-area:1 / 3; }
+        #sbc-opt-start7 .sbc-opt-row7:has(> .sbc-opt-plaetze) > :nth-child(2) { max-width:none; }
+        .sbc-opt-plaetze { grid-area:2 / 2 / auto / -1; display:flex; gap:2px; }
+        .sbc-opt-plaetze > i { flex:1 1 0; min-width:0; height:8px; border-radius:var(--pt-radius-full); background:var(--pt-bg-well); box-shadow:var(--pt-dent); }
+        .sbc-opt-plaetze > i.on { background:var(--pt-card-gold); box-shadow:none; }
+        #sbc-opt-panel[data-view7="start"] #sbc-opt-tab-mehr.on { display:grid; grid-template-columns:minmax(0, 1fr) minmax(0, 1fr); grid-auto-flow:dense; gap:var(--pt-space-2); }
+        #sbc-opt-panel[data-view7="start"] #sbc-opt-tab-mehr > * { grid-column:1 / -1; min-width:0; margin-top:0; }
+        #sbc-opt-panel[data-view7="start"] #sbc-opt-tab-mehr > .sbc-opt-result { margin-top:0; }
+        #sbc-opt-start7 > .sbc-opt-row7:last-child { margin-bottom:0; }
+        #sbc-opt-panel[data-view7="start"] #sbc-opt-tab-mehr > .sbc-opt-withtip { grid-column:auto; position:relative; align-items:stretch; }
+        #sbc-opt-panel[data-view7="start"] #sbc-opt-tab-mehr > .sbc-opt-withtip > .sbc-opt-btn { display:flex; flex-direction:column; align-items:flex-start; justify-content:space-between; gap:var(--pt-space-2-5); min-height:92px; padding:var(--pt-space-3); line-height:1.2; }
+        #sbc-opt-panel[data-view7="start"] #sbc-opt-tab-mehr > .sbc-opt-withtip > .sbc-opt-btn::before { content:''; }
+        #sbc-opt-panel[data-view7="start"] #sbc-opt-tab-mehr > .sbc-opt-withtip > .sbc-opt-tip { position:absolute; top:var(--pt-space-1); right:var(--pt-space-1); width:var(--pt-control-h); height:var(--pt-control-h); }
+        /* Packs (v6.74.0): ein Regal mit Tueten, darunter Anzahl und Verbleib; nach dem Oeffnen steht das Ergebnis oben */
+        #sbc-opt-panel[data-view7="packs"] #sbc-opt-pack-list7:has(> .sbc-opt-row7) { display:grid; grid-template-columns:repeat(auto-fill, minmax(92px, 1fr)); gap:var(--pt-space-2); }
+        #sbc-opt-pack-list7 .sbc-opt-row7 { flex-direction:column; justify-content:flex-start; gap:var(--pt-space-1); margin:0; padding:var(--pt-space-3) var(--pt-space-1-5) var(--pt-space-2-5); text-align:center; line-height:1.2; }
+        #sbc-opt-pack-list7 .sbc-opt-row7 > * { flex:0 0 auto; max-width:100%; }
+        #sbc-opt-pack-list7 .sbc-opt-row7 > :nth-child(2) { display:-webkit-box; -webkit-box-orient:vertical; -webkit-line-clamp:3; overflow:hidden; white-space:normal; font-size:var(--pt-type-label); font-weight:var(--pt-weight-semibold); }
+        #sbc-opt-pack-list7 .sbc-opt-row7 > .sbc-opt-meta { max-width:100%; margin-top:auto; }
+        .sbc-opt-tuete {
+            width:52px; height:70px; display:grid; place-items:center; margin-bottom:var(--pt-space-1); background:var(--pt-card-gold); color:var(--pt-card-ink);
+            font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-num); line-height:1; letter-spacing:-.03em;
+            clip-path:polygon(0 4px, 8.3% 0, 16.7% 4px, 25% 0, 33.3% 4px, 41.7% 0, 50% 4px, 58.3% 0, 66.7% 4px, 75% 0, 83.3% 4px, 91.7% 0, 100% 4px, 100% calc(100% - 4px), 91.7% 100%, 83.3% calc(100% - 4px), 75% 100%, 66.7% calc(100% - 4px), 58.3% 100%, 50% calc(100% - 4px), 41.7% 100%, 33.3% calc(100% - 4px), 25% 100%, 16.7% calc(100% - 4px), 8.3% 100%, 0 calc(100% - 4px));
+            position:relative; transition:transform var(--pt-dur-base) var(--pt-ease-out);
+        }
+        .sbc-opt-tuete::before, .sbc-opt-tuete::after { content:''; position:absolute; left:0; right:0; height:1px; background:currentColor; opacity:.35; }
+        .sbc-opt-tuete::before { top:9px; }
+        .sbc-opt-tuete::after { bottom:9px; }
+        .sbc-opt-tuete.silber { background:var(--pt-card-silver); }
+        .sbc-opt-tuete.bronze { background:var(--pt-card-bronze); }
+        .sbc-opt-tuete.schwarz { background:var(--pt-card-black); color:var(--pt-card-black-ink); }
+        .is-picked > .sbc-opt-tuete { transform:rotate(-4deg) scale(1.06); }
+        #sbc-opt-panel[data-view7="packs"][data-store] #sbc-opt-packsection:has(.sbc-opt-zug) { display:flex; flex-direction:column; }
+        #sbc-opt-packsection:has(.sbc-opt-zug) > #sbc-opt-pack-result { order:-1; margin-bottom:var(--pt-space-5); }
+        #sbc-opt-pack-result > .sbc-opt-head:first-child { margin-top:0; }
+        .sbc-opt-zug { display:flex; align-items:center; gap:var(--pt-space-2-5); min-height:40px; }
+        .sbc-opt-zug > .sbc-opt-stk { flex:0 0 26px; max-width:26px; font-size:var(--pt-type-body); }
+        .sbc-opt-zug > .n { flex:1 1 auto; min-width:0; color:var(--pt-fg-default); font-size:var(--pt-type-body); line-height:1.25; }
+        .sbc-opt-zug > .z { flex:0 0 auto; max-width:45%; text-align:right; font-size:var(--pt-type-label); color:var(--pt-fg-muted); }
+        .sbc-opt-zug > .z > b { font-family:var(--pt-font-display); font-size:var(--pt-type-title); }
+        .sbc-opt-pack-bilanz { display:flex; flex-direction:column; gap:var(--pt-space-1); margin:0 0 var(--pt-space-2); font-size:var(--pt-type-label); color:var(--pt-fg-muted); }
+        .sbc-opt-pack-bilanz > b { font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-sum); line-height:1; color:var(--pt-accent); }
+        .sbc-opt-pack-bilanz small { font-size:var(--pt-type-title); }
+        /* Aktivitaet (v6.74.0): was auf dich wartet zuerst und hervorgehoben, Leeres in einer Zeile, Protokoll als Zeitleiste */
+        #sbc-opt-panel[data-view7="akt"] #sbc-opt-akt7 { order:-6; }
+        #sbc-opt-akt7 .sbc-opt-row7 { min-height:56px; background:var(--pt-fill-select); box-shadow:var(--pt-lift-select); color:var(--pt-inv-fg); font-weight:var(--pt-weight-semibold); }
+        #sbc-opt-akt7 .sbc-opt-row7 > .sbc-opt-meta { color:var(--pt-inv-accent); font-weight:var(--pt-weight-semibold); }
+        #sbc-opt-ki-line { min-height:var(--pt-row-h); margin:0 0 var(--pt-space-2); padding:0 var(--pt-space-1) 0 var(--pt-space-3); border-radius:var(--pt-radius-md); background:var(--pt-bg-tile); box-shadow:var(--pt-edge); }
+        #sbc-opt-tab-ki:not(:has(#sbc-opt-ki-jobs div)) > .sbc-opt-head:has(+ #sbc-opt-ki-jobs), #sbc-opt-tab-ki > .sbc-opt-head:has(+ #sbc-opt-mcp-message[hidden]) { background:none; margin:var(--pt-space-3) 0 0; padding:0; min-height:28px; align-items:center; }
+        #sbc-opt-ki-jobs:not(:has(div)), #sbc-opt-mcp-message[hidden] + #sbc-opt-ki-nomsg { align-self:flex-end; margin:-24px 0 var(--pt-space-1); min-height:20px; font-size:var(--pt-type-label); }
+        #sbc-opt-ki-jobs > .laeuft { padding:var(--pt-space-2-5) var(--pt-space-3); margin-bottom:var(--pt-space-2); border-radius:var(--pt-radius-md); background:var(--pt-bg-tile); box-shadow:inset 0 0 0 1px var(--pt-accent); color:var(--pt-fg-default); }
+        #sbc-opt-ki-gallery > div, #sbc-opt-ki-ledger > div { padding:var(--pt-space-1-5) 0; }
+        #sbc-opt-ki-gallery > .stand { display:flex; flex-wrap:wrap; align-items:baseline; gap:0 var(--pt-space-1-5); }
+        #sbc-opt-ki-gallery > .stand > b:first-of-type { font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-hero); line-height:1; color:var(--pt-fg-default); }
+        #sbc-opt-protokoll-list { position:relative; }
+        #sbc-opt-protokoll-list:has(.sbc-opt-logline)::before { content:''; position:absolute; top:var(--pt-space-3); bottom:var(--pt-space-3); left:3px; width:2px; background:var(--pt-border-default); }
+        #sbc-opt-protokoll-list .sbc-opt-logline { position:relative; padding:var(--pt-space-1-5) 0; gap:var(--pt-space-2-5); }
+        #sbc-opt-protokoll-list .sbc-opt-dot { background-color:var(--pt-bg-raised); }
+        #sbc-opt-protokoll-list .sbc-opt-dot.on { background-color:var(--pt-accent); }
+        #sbc-opt-protokoll-list .sbc-opt-dot.warn { background-color:var(--pt-warning-fg); }
+        #sbc-opt-protokoll-list .sbc-opt-dot.bad { background-color:var(--pt-danger-fg); }
         /* Karten: Glanz, Schatten, heben sich unter der Maus */
         .sbc-opt-stk:not(.leer) { box-shadow:var(--pt-lift-card); }
         .sbc-opt-stk.leer, .sbc-opt-karten-sum { background:var(--pt-bg-well); }
@@ -8995,7 +9079,7 @@
             #sbc-opt-panel.open { animation: none; }
             #sbc-opt-ctx-title { animation: none; }
             #sbc-opt-panel #sbc-opt-futbin-result .sbc-opt-stk:not(.leer) { animation: none; }
-            .sbc-opt-confirm-facts > .betrag:first-child b, .sbc-opt-karten > .sbc-opt-batch-card, .sbc-opt-stickers.galerie > .sbc-opt-stk:not(.leer) { animation: none; }
+            .sbc-opt-confirm-facts > .betrag:first-child b, .sbc-opt-tuete, #sbc-opt-start7 .sbc-opt-row7 > .sbc-opt-stk, .sbc-opt-karten > .sbc-opt-batch-card, .sbc-opt-stickers.galerie > .sbc-opt-stk:not(.leer) { animation: none; }
             .sbc-opt-tab-btn.on::after, .sbc-opt-chip.on, .sbc-opt-chip.on:hover, #sbc-opt-act:not(.is-blocked):not(:disabled)::before,
             #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"] { animation: none; }
             .sbc-opt-karten > .sbc-opt-batch-card:hover { transform: none; }
@@ -9930,23 +10014,30 @@
         s = s || {};
         const out = [];
         const sell = Number(s.sellN) || 0;
-        if (sell > 0) out.push({ sec: 'weiter', go: 'galerie-sell', label: sell + (sell === 1 ? ' Karte verkaufen' : ' Karten verkaufen'), meta: 'Galerie' });
+        if (sell > 0) out.push({ sec: 'weiter', go: 'galerie-sell', stk: sell > 99 ? '99+' : String(sell), label: sell + (sell === 1 ? ' Karte verkaufen' : ' Karten verkaufen'), meta: 'Galerie' });
         (Array.isArray(s.sets) ? s.sets : []).filter(function (x) {
             return x && x.name && !x.done && Number(x.own) > 0 && Number(x.need) > Number(x.own);
         }).sort(function (a, b) { return (a.need - a.own) - (b.need - b.own); }).slice(0, 3).forEach(function (x) {
-            out.push({ sec: 'weiter', go: 'galerie', label: String(x.name), meta: x.own + ' von ' + x.need });
+            out.push({ sec: 'weiter', go: 'galerie', note: String(x.grade || ''), own: Number(x.own), need: Number(x.need), label: String(x.name), meta: x.own + ' von ' + x.need });
         });
         const vn = Number(s.vorlagenN) || 0;
-        out.push({ sec: 'vorlagen', go: 'vorlagen', label: 'Gespeicherte Abläufe', meta: vn > 0 ? String(vn) : 'noch keine' });
-        out.push({ sec: 'werkzeuge', go: 'gebote', label: 'Gebots-Helfer', meta: s.bidText ? String(s.bidText) : '' });
+        out.push({ sec: 'vorlagen', go: 'vorlagen', ico: 'ablauf', label: 'Gespeicherte Abläufe', meta: vn > 0 ? String(vn) : 'noch keine' });
+        out.push({ sec: 'werkzeuge', go: 'gebote', ico: 'gebote', label: 'Gebots-Helfer', meta: s.bidText ? String(s.bidText) : '' });
         return out;
     }
     const PT_START_HEADS = { weiter: 'Weiter', vorlagen: 'Vorlagen', werkzeuge: 'Werkzeuge' };
+    /** v6.74.0: Bild links in der Zeile - Note des Sets, Zahl der Karten oder ein Symbol. */
+    function ptStartBild(it) {
+        if (it.stk) return '<span class="sbc-opt-stk note" aria-hidden="true">' + ptEsc(it.stk) + '</span>';
+        if (it.need > 0) return typeof stickerNoteHtml === 'function' ? stickerNoteHtml(it.note, '', 'Beste Note') : '';
+        return it.ico ? '<span class="sbc-opt-ico ' + ptEsc(it.ico) + '" aria-hidden="true"></span>' : '';
+    }
     function ptStartHtml(items) {
         let h = '', sec = null;
         (items || []).forEach(function (it) {
             if (it.sec !== sec) { sec = it.sec; h += '<div class="sbc-opt-head"><span>' + ptEsc(PT_START_HEADS[sec] || sec) + '</span></div>'; }
-            h += '<button type="button" class="sbc-opt-btn ghost sbc-opt-row7" data-go="' + ptEsc(it.go) + '"><span>' + ptEsc(it.label) + '</span>' +
+            h += '<button type="button" class="sbc-opt-btn ghost sbc-opt-row7" data-go="' + ptEsc(it.go) + '">' + ptStartBild(it) + '<span>' + ptEsc(it.label) + '</span>' +
+                (it.need > 0 ? '<span class="sbc-opt-plaetze" aria-hidden="true">' + '<i class="on"></i>'.repeat(Math.min(it.own, 40)) + '<i></i>'.repeat(Math.max(0, Math.min(it.need, 40) - it.own)) + '</span>' : '') +
                 (it.meta ? '<span class="sbc-opt-meta">' + ptEsc(it.meta) + '</span>' : '') + '</button>';
         });
         return h;
@@ -9984,13 +10075,19 @@
         return Math.min(a, n);
     }
     /** Pack-Liste statt Auswahlfeld. rows: [{ id, label, count }]. */
+    /** v6.74.0: Tuete eines Packs - Farbe und Zahl nur aus dem Namen ("82+ x10 Upgrade"), sonst neutral. */
+    function ptPackBild(label) {
+        const t = String(label || ''), m = /(\d{2})\s*\+/.exec(t);
+        const kind = /bronze/i.test(t) ? 'bronze' : /silver|silber/i.test(t) ? 'silber' : /gold/i.test(t) ? 'gold' : 'schwarz';
+        return '<span class="sbc-opt-tuete ' + kind + '" aria-hidden="true">' + (m ? m[1] + '+' : '') + '</span>';
+    }
     function ptPackListHtml(rows, picked) {
         const r = (Array.isArray(rows) ? rows : []).filter(function (x) { return x && x.id != null; });
         if (!r.length) return '<div class="sbc-opt-meta">Keine eigenen Packs gefunden.</div>';
         return r.map(function (x) {
             const on = String(x.id) === String(picked);
             return '<button type="button" class="sbc-opt-btn ghost sbc-opt-row7' + (on ? ' is-picked' : '') + '" role="radio" aria-checked="' + on + '" data-pack="' + ptEsc(x.id) + '">' +
-                '<span>' + ptEsc(x.label) + '</span><span class="sbc-opt-meta">' + (Number(x.count) || 0) + ' Stück</span></button>';
+                ptPackBild(x.label) + '<span>' + ptEsc(x.label) + '</span><span class="sbc-opt-meta">' + (Number(x.count) || 0) + ' Stück</span></button>';
         }).join('');
     }
     // v6.59.1 Etappe 5 (2): "Alle Aktionen" (Konzept 3.1/3.2: vollstaendiges Register als ERGAENZUNG, nicht als
@@ -10811,7 +10908,7 @@
             try {
                 const done = galleryDoneIds();
                 st.sets = ((galleryLast && galleryLast.ranked) || []).map(function (x) {
-                    return { name: x.name, own: x.own && x.eaKind ? x.own.count : 0, need: x.items, done: done.indexOf(x.id) >= 0 };
+                    return { name: x.name, grade: x.bestGrade, own: x.own && x.eaKind ? x.own.count : 0, need: x.items, done: done.indexOf(x.id) >= 0 };
                 });
             } catch (e) {}
             try { st.vorlagenN = vorlagenLoad().length; } catch (e) {}
@@ -23787,24 +23884,25 @@ const HybridSbcEa = (() => {
         const done = (jobs || []).filter(j => j.state !== 'running').slice(-3).reverse();
         if (!run.length && !done.length) return 'Keine laufenden Aufträge.';
         const name = t => String(t || '').replace(/^pittools_/, '').replace(/_/g, ' ');
-        return run.map(j => '<div><b>' + escapeHtml(name(j.tool)) + '</b> · läuft ' + j.seconds + ' s' + (j.progress ? ' · ' + escapeHtml(j.progress) : '') + '</div>').join('') +
+        return run.map(j => '<div class="laeuft"><b>' + escapeHtml(name(j.tool)) + '</b> · läuft ' + j.seconds + ' s' + (j.progress ? ' · ' + escapeHtml(j.progress) : '') + '</div>').join('') +
                done.map(j => '<div class="sbc-opt-muted">' + escapeHtml(name(j.tool)) + ' · ' + (j.state === 'done' ? 'fertig' : 'Fehler') + (j.error ? ': ' + escapeHtml(String(j.error).slice(0, 120)) : '') + '</div>').join('');
     }
     function kiGalleryHtml(book, expect, catalog, bought, chances) {
         const parts = [];
         if (book && Number.isFinite(book.balance)) {
             const open = (book.events || []).filter(e => e.status === 'open' && !(e.at < Date.now() - 7 * 86400000)).length;
-            parts.push('<div>Galerie-Tokens: <b>' + book.balance.toLocaleString('de-DE') + '</b>' + (open ? ' · <b>' + open + '</b> Zuwachs offen (Galerie-Reiter)' : '') + '</div>');
+            parts.push('<div class="stand">Galerie-Tokens: <b>' + book.balance.toLocaleString('de-DE') + '</b>' + (open ? ' · <b>' + open + '</b> Zuwachs offen (Galerie-Reiter)' : '') + '</div>');
         } else parts.push('<div>Galerie-Tokens: noch nicht gelesen</div>');
         const names = {};
         ((catalog && catalog.sets) || []).forEach(x => { names[x.id] = x.name; });
+        const note = g => typeof stickerNoteHtml === 'function' ? stickerNoteHtml(g) : '';
         const ex = Object.keys(expect || {}).map(id => (names[id] || ('Set ' + id)) + ' → ' + expect[id].grade);
         if (ex.length) parts.push('<div>Im Spiel bewerten: ' + escapeHtml(ex.slice(0, 6).join(', ')) + (ex.length > 6 ? ' …' : '') + '</div>');
         if (bought > 0) parts.push('<div>' + bought + ' gekaufte Galerie-Karte(n) noch zu verkaufen</div>');
         if (chances && Array.isArray(chances.top) && chances.top.length) {
             const fc = n => Number(n).toLocaleString('de-DE');
-            parts.push('<div class="sbc-opt-group-title">Lohnt sich (letzte Chancenliste)</div>' + chances.top.map(c => '<div>' + escapeHtml(c.set) + ' → ' + escapeHtml(c.grade) + ': ~' + fc(c.coins) +
-                (c.gain > 0 ? ' für +' + c.gain + ' Tokens' + (c.perToken ? ' (' + fc(c.perToken) + ' je Token)' : '') : '') + '</div>').join(''));
+            parts.push('<div class="sbc-opt-group-title">Lohnt sich (letzte Chancenliste)</div>' + chances.top.map(c => '<div class="sbc-opt-listline mit-platz">' + note(c.grade) + '<span>' + escapeHtml(c.set) + ' → ' + escapeHtml(c.grade) + ': ~' + fc(c.coins) +
+                (c.gain > 0 ? ' für +' + c.gain + ' Tokens' + (c.perToken ? ' (' + fc(c.perToken) + ' je Token)' : '') : '') + '</span></div>').join(''));
         }
         if (chances && Array.isArray(chances.free) && chances.free.length) parts.push('<div>Ohne Kauf höher bewertbar: ' + escapeHtml(chances.free.map(x => x.set + ' → ' + x.grade).join(', ')) + '</div>');
         return parts.join('');
@@ -23819,9 +23917,9 @@ const HybridSbcEa = (() => {
         if (!rows.length) return 'Noch keine Käufe festgehalten.';
         const n = v => (v == null ? '–' : Number(v).toLocaleString('de-DE'));
         const t = at => { try { const d = new Date(at); return String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); } catch (e) { return ''; } };
-        return rows.map(e => '<div>' + t(e.at) + ' <b>' + escapeHtml(e.name || '?') + '</b>' + (e.rating ? ' (' + e.rating + ')' : '') +
+        return rows.map(e => '<div class="sbc-opt-listline mit-platz"><span class="sbc-opt-stk' + (e.rating ? '' : ' leer') + '">' + (parseInt(e.rating, 10) || '·') + '</span><div>' + t(e.at) + ' <b>' + escapeHtml(e.name || '?') + '</b>' +
             ': geboten ' + n(e.bid) + (e.answered ? ' · EA-Preis ' + n(e.eaPrice) + ' · abgebucht ' + n(e.charged) + ' · Kontostand danach ' + n(e.creditsAfter) : ' · keine EA-Antwort gespeichert') +
-            '<div class="sbc-opt-muted">„Bought For“ der Karte vorher ' + n(e.lastSaleBefore) + ' → nachher ' + n(e.lastSaleAfter) + '</div></div>').join('');
+            '<div class="sbc-opt-muted">„Bought For“ der Karte vorher ' + n(e.lastSaleBefore) + ' → nachher ' + n(e.lastSaleAfter) + '</div></div></div>').join('');
     }
     // v6.46.0: Kurzform beider Verbindungen fuer die Statuszeile des Reiters.
     // Rein: liefert je Verbindung ein Wort und die Art des Zustandspunkts.
@@ -32630,17 +32728,17 @@ const HybridSbcEa = (() => {
             // name/target koennen bei unlesbaren Items fehlen ({id, error}-
             // Fallback des Einsammlers) - "undefined → undefined" waere die
             // Anzeige (Nacht-Review 16.08.).
-            html += '<div class="sbc-opt-batch-round">' +
-                    (d.rating != null ? '<b>' + d.rating + '</b> ' : '') +
-                    escapeHtml(d.name || ('Item ' + (d.id != null ? d.id : '?'))) +
+            const kind = d.rating == null ? 'leer' : stickerKind(d.rating, /^(Common|Rare)$/.test(d.rarity || 'Common') ? 0 : 3);
+            html += '<div class="sbc-opt-batch-round sbc-opt-zug"><span class="sbc-opt-stk ' + kind + '">' + (d.rating != null ? d.rating : '·') + '</span>' +
+                    '<span class="n">' + escapeHtml(d.name || ('Item ' + (d.id != null ? d.id : '?'))) +
                     (d.rarity ? ' <span class="sbc-opt-dim">' + escapeHtml(d.rarity) + '</span>' : '') +
-                    (d.isDuplicateRaw ? ' <span class="sbc-opt-batch-warn">[Duplikat]</span>' : '') +
-                    ' → ' + escapeHtml(d.target || (d.error ? 'Fehler: ' + d.error : 'unbekannt')) +
+                    (d.isDuplicateRaw ? ' <span class="sbc-opt-batch-warn">[Duplikat]</span>' : '') + '</span>' +
+                    '<span class="z">' + escapeHtml(d.target || (d.error ? 'Fehler: ' + d.error : 'unbekannt')) +
                     // Coins pro abgestoßener Karte - die Summe steht oben, hier
                     // ist nachvollziehbar, woher sie kommt.
                     (d.target === 'abgestoßen' && d.coins != null
-                        ? ' <span class="sbc-opt-dim">+' + coinsText(d.coins) + '</span>' : '') +
-                    '</div>';
+                        ? ' <b>+' + coinsText(d.coins) + '</b>' : '') +
+                    '</span></div>';
         }
         if (!html) html = '<div class="sbc-opt-batch-round">Keine Karten gezogen.</div>';
         // Statuszeile als KOPF ueber der Liste statt per setPackStatus()
@@ -32652,22 +32750,21 @@ const HybridSbcEa = (() => {
         // welchen ratings abgestossen wurde".
         const bil = summarizeDiscarded(drawn);
         if (bil.count) {
-            let kopf = '<div class="sbc-opt-batch-round"><b>Abgestoßen: ' + bil.count +
-                ' Karte(n) · ' + coinsText(bil.coins) + ' Coins</b>' +
+            let kopf = '<div class="sbc-opt-pack-bilanz"><b>+' + coinsText(bil.coins) + ' <small>Coins</small></b><span>Abgestoßen: ' + bil.count +
+                (bil.count === 1 ? ' Karte' : ' Karten') +
                 (bil.unknownCoins
                     ? ' <span class="sbc-opt-batch-warn">(' + bil.unknownCoins +
-                      ' ohne lesbaren Wert)</span>' : '') + '</div>';
+                      ' ohne lesbaren Wert)</span>' : '') + '</span></div>';
             for (const g of bil.groups) {
-                kopf += '<div class="sbc-opt-batch-round">' +
-                    (g.rating != null ? '<b>' + g.rating + '</b> ' : '') +
-                    escapeHtml(g.rarity) +
-                    ' <span class="sbc-opt-dim">' + g.count + 'x · ' +
-                    coinsText(g.coins) + ' Coins</span></div>';
+                kopf += '<div class="sbc-opt-batch-round sbc-opt-zug"><span class="sbc-opt-stk ' + (g.rating == null ? 'leer' : stickerKind(g.rating, /^(Common|Rare)$/.test(g.rarity) ? 0 : 3)) + '">' +
+                    (g.rating != null ? g.rating : '·') + '</span><span class="n">' + escapeHtml(g.rarity) + ' <span class="sbc-opt-dim">' + g.count + '×</span></span>' +
+                    '<span class="z"><b>+' + coinsText(g.coins) + '</b></span></div>';
             }
+            kopf += '<div class="sbc-opt-head"><span>Alle Karten</span><span class="count">' + drawn.length + '</span></div>';
             html = kopf + html;
         }
         if (headerText) {
-            html = '<div class="sbc-opt-batch-round"><b>' + escapeHtml(headerText) + '</b></div>' + html;
+            html = '<div class="sbc-opt-head"><span>' + escapeHtml(headerText) + '</span></div>' + html;
         }
         ui.packResult.innerHTML = html;
     }

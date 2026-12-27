@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.76.2
+// @version      6.77.0
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.76.2';
+    const VERSION = '6.77.0';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -216,6 +216,7 @@
             batchSpare: null,        // v6.7.0: Vorschau-Tausch (geschonte Karten, neu geplant)
             mcp: null,               // v6.8.0: KI-Verbindung (letzte Aufrufe: Werkzeug, ok, Fehler)
             pointsBuy: null,         // v6.22.0: Punkte kaufen (Bedarf, Punkte je Rating, Coins je Punkt, Plan, Kauf)
+            bronzeFill: null,        // v6.77.0: Bronze in Punkte-SBCs (Pruefung, Plan, Abgaben je SBC)
             scoreBuy: null,          // v6.62.0: Item Score kaufen (Punkte je Rating, Kurse, Lauf mit Bloecken)
             relay: null,             // v6.21.0: KI ueber das Internet (Status, Aufrufe, Fehler - nie der Schluessel)
             galleryCheck: null,      // v5.65.0: Sammelstand je Spieler ueber Marktangebote
@@ -5918,6 +5919,73 @@
                  bidCap: bidCap, refRatio: refRatio, liveOk: liveOk, probeRatings: probeRatings, pickRatings: pickRatings, maxCards: maxCards, parseFutggPlayers: parseFutggPlayers, spread: spread, breakAfter: breakAfter, bidState: bidState, bidAmount: bidAmount, blocks: blocks, dayPrune: dayPrune, room: room, budget: budget };
     })();
     // [SCOREBUY-END]
+    // [BRONZE-BEGIN]
+    // v6.77.0 (Rasmus 27.12.: "in jede SBC zumindest einen Bronze-Spieler … dann bekommt man fuer einen Spieler ein
+    // ganzes Bronze-Pack, sobald die SBC abgelaufen ist … da dann jeweils die niedrigsten Bronze-Spieler rein tun"):
+    // EA entschaedigt angefangene Punkte-SBCs beim Ablaufen (compensationRewards im Hub). Rein, ohne EA-Objekte.
+    // Set: { id, name, oneClick, complete, expired, expires, score, count, done, challenges: [{ id, name, req, score, completed, expired }] }
+    const BronzeCore = (function () {
+        const MAX_RATING = 64; // EAs isBronzeRating
+        /** Challenges ohne einen einzigen abgegebenen Punkt. */
+        function openOf(set) {
+            return (set && Array.isArray(set.challenges) ? set.challenges : []).filter(function (c) {
+                return c && Number(c.req) > 0 && !(Number(c.score) > 0) && !c.completed && !c.expired;
+            });
+        }
+        /** weg | ewig (laeuft nie ab = nie ein Pack) | angefangen | offen | unklar (mehrere Challenges, Punkte nur als Summe bekannt). */
+        function state(set) {
+            if (!set || !set.oneClick || set.complete || set.expired) return 'weg';
+            if (!set.expires) return 'ewig';
+            if (Array.isArray(set.challenges) && set.challenges.length) return openOf(set).length ? 'offen' : 'angefangen';
+            if (!(Number(set.score) > 0)) return 'offen';
+            return Number(set.count) > 1 ? 'unklar' : 'angefangen';
+        }
+        /** Wie viele Challenges sind SICHER noch ohne Karte? Nur aus schon geladenen Daten; Unklares zaehlt nicht. */
+        function hint(sets) {
+            return (Array.isArray(sets) ? sets : []).reduce(function (n, s) {
+                if (state(s) !== 'offen') return n;
+                const o = openOf(s).length;
+                return n + (o || Math.max(1, (Number(s.count) || 1) - (Number(s.done) || 0)));
+            }, 0);
+        }
+        /** Niedrigstes Rating zuerst; bei Gleichstand unverkaeufliche, dann Storage. */
+        function sort(cards) {
+            return (cards || []).slice().sort(function (a, b) {
+                return (a.rating - b.rating) || ((b.untradeable ? 1 : 0) - (a.untradeable ? 1 : 0)) || ((b.isStorage ? 1 : 0) - (a.isStorage ? 1 : 0)) || String(a.id).localeCompare(String(b.id));
+            });
+        }
+        /** Je Aufgabe die niedrigste zulaessige Karte, keine Karte zweimal. jobs: [{ key, cards }] -> [{ job, card|null }]. */
+        function assign(jobs) {
+            const used = new Set();
+            return (jobs || []).map(function (j) {
+                const card = sort(j.cards).find(function (c) { return !used.has(String(c.id)); }) || null;
+                if (card) used.add(String(card.id));
+                return { job: j, card: card };
+            });
+        }
+        /** Normale Bronze-Karte? rareflag streng 0/1 (Unlesbares zaehlt nicht). */
+        function isBronze(p) {
+            return !!p && Number(p.rating) > 0 && Number(p.rating) <= MAX_RATING && (p.rareflag === 0 || p.rareflag === 1);
+        }
+        /** Blaettern beenden: EA liefert aufsteigend nach Punkten - endet die Liste ueber Bronze, kommt keine mehr. */
+        function enough(items) {
+            if (!items || !items.length) return true;
+            const a = items[0], z = items[items.length - 1];
+            return Number(a.sbsScore) <= Number(z.sbsScore) && Number(z.rating) > MAX_RATING;
+        }
+        /** Kennung gleicher Vorgaben; null = unlesbar (dann eigene Suche je Challenge). reqs: [{ scope, count, pairs: [[key, [werte]]] }] */
+        function signature(op, reqs) {
+            if (!Array.isArray(reqs)) return null;
+            const parts = [];
+            for (const r of reqs) {
+                if (!r || !Array.isArray(r.pairs) || !r.pairs.length) return null;
+                parts.push(JSON.stringify([r.scope, r.count, r.pairs.map(function (p) { return [String(p[0]), p[1]]; }).sort()]));
+            }
+            return String(op) + '|' + parts.sort().join('|');
+        }
+        return { MAX_RATING: MAX_RATING, openOf: openOf, state: state, hint: hint, sort: sort, assign: assign, isBronze: isBronze, enough: enough, signature: signature };
+    })();
+    // [BRONZE-END]
     // ========================================================================
     //  6. IN SBC EINTRAGEN
     // ========================================================================
@@ -6836,6 +6904,7 @@
             --pt-ico-verein: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 20V10M10 20V4M16 20v-7M22 20H2'/%3E%3C/svg%3E");
             --pt-ico-teams: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3l8 3v6c0 5-3.5 8-8 9-4.5-1-8-4-8-9V6zM12 8v7M8.5 11.5h7'/%3E%3C/svg%3E");
             --pt-ico-punkte: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 8l1.2 2.7 2.8.3-2.1 1.9.6 2.8-2.5-1.5-2.5 1.5.6-2.8L8 11l2.8-.3z'/%3E%3C/svg%3E");
+            --pt-ico-tuete: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M6 3h12v18H6zM6 7h12M12 11v6M9 14h6'/%3E%3C/svg%3E");
             --pt-ico-ablauf: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M4 6h10M4 12h7M4 18h7M16 11l5 4-5 4z'/%3E%3C/svg%3E");
             --pt-ico-holen: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M12 3v12M7 10l5 5 5-5M4 20h16'/%3E%3C/svg%3E");
             --pt-ico-suche: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M11 4a7 7 0 1 0 0 14 7 7 0 0 0 0-14zM16 16l5 5'/%3E%3C/svg%3E");
@@ -8978,13 +9047,14 @@
         .sbc-opt-confirm-rows small.warn { color:var(--pt-warning-fg); }
         .sbc-opt-confirm-rows b { font-family:var(--pt-font-display); font-weight:var(--pt-weight-bold); font-size:var(--pt-type-title); color:var(--pt-fg-default); }
         /* Start (v6.74.0): Bild links, darunter die Plaetze des Sets; Werkzeuge als Kacheln */
-        .sbc-opt-ico, :is(#sbc-opt-tools-sell, #sbc-opt-clubview, #sbc-opt-gauntlet-open, #sbc-opt-scorebuy)::before { flex:0 0 auto; width:26px; height:26px; background:var(--pt-accent); -webkit-mask:var(--ico) center / contain no-repeat; mask:var(--ico) center / contain no-repeat; }
+        .sbc-opt-ico, :is(#sbc-opt-tools-sell, #sbc-opt-clubview, #sbc-opt-gauntlet-open, #sbc-opt-scorebuy, #sbc-opt-bronze)::before { flex:0 0 auto; width:26px; height:26px; background:var(--pt-accent); -webkit-mask:var(--ico) center / contain no-repeat; mask:var(--ico) center / contain no-repeat; }
         .sbc-opt-ico.ablauf { --ico:var(--pt-ico-ablauf); }
         .sbc-opt-ico.gebote { --ico:var(--pt-ico-gebote); }
         #sbc-opt-tools-sell { --ico:var(--pt-ico-listen); }
         #sbc-opt-clubview { --ico:var(--pt-ico-verein); }
         #sbc-opt-gauntlet-open { --ico:var(--pt-ico-teams); }
         #sbc-opt-scorebuy { --ico:var(--pt-ico-punkte); }
+        #sbc-opt-bronze { --ico:var(--pt-ico-tuete); }
         #sbc-opt-start7 .sbc-opt-row7 { min-height:56px; }
         #sbc-opt-start7 .sbc-opt-row7 > :first-child { flex:0 0 auto; }
         #sbc-opt-start7 .sbc-opt-row7 > .sbc-opt-meta { flex:1 1 0; max-width:none; text-align:right; }
@@ -9005,6 +9075,9 @@
         #sbc-opt-panel[data-view7="start"] #sbc-opt-tab-mehr > .sbc-opt-withtip { grid-column:auto; position:relative; align-items:stretch; }
         #sbc-opt-panel[data-view7="start"] #sbc-opt-tab-mehr > .sbc-opt-withtip > .sbc-opt-btn { display:flex; flex-direction:column; align-items:flex-start; justify-content:space-between; gap:var(--pt-space-2-5); min-height:92px; padding:var(--pt-space-3); line-height:1.2; }
         #sbc-opt-panel[data-view7="start"] #sbc-opt-tab-mehr > .sbc-opt-withtip > .sbc-opt-btn::before { content:''; }
+        /* v6.77.0: fuenfte Kachel in voller Breite - sonst bliebe daneben ein leeres Feld */
+        #sbc-opt-panel[data-view7="start"] #sbc-opt-tab-mehr > .sbc-opt-withtip:has(> #sbc-opt-bronze) { grid-column:1 / -1; }
+        #sbc-opt-panel[data-view7="start"] #sbc-opt-tab-mehr > .sbc-opt-withtip > #sbc-opt-bronze { flex-direction:row; align-items:center; justify-content:flex-start; min-height:56px; }
         #sbc-opt-panel[data-view7="start"] #sbc-opt-tab-mehr > .sbc-opt-withtip > .sbc-opt-tip { position:absolute; top:var(--pt-space-1); right:var(--pt-space-1); width:var(--pt-control-h); height:var(--pt-control-h); }
         /* Packs (v6.74.0): ein Regal mit Tueten, darunter Anzahl und Verbleib; nach dem Oeffnen steht das Ergebnis oben */
         #sbc-opt-panel[data-view7="packs"] #sbc-opt-pack-list7:has(> .sbc-opt-row7) { display:grid; grid-template-columns:repeat(auto-fill, minmax(92px, 1fr)); gap:var(--pt-space-2); }
@@ -10144,6 +10217,9 @@
         }).sort(function (a, b) { return (a.need - a.own) - (b.need - b.own); }).slice(0, 3).forEach(function (x) {
             out.push({ sec: 'weiter', go: 'galerie', note: String(x.grade || ''), own: Number(x.own), need: Number(x.need), label: String(x.name), meta: x.own + ' von ' + x.need });
         });
+        // v6.77.0: laufende Punkte-SBCs, in denen noch keine Karte liegt (nur was EAs SBC-Bereich schon geladen hat)
+        const bz = Number(s.bronzeN) || 0;
+        if (bz > 0) out.push({ sec: 'weiter', go: 'bronze', stk: bz > 99 ? '99+' : String(bz), label: bz + (bz === 1 ? ' Punkte-SBC' : ' Punkte-SBCs') + ' ohne Karte', meta: '' });
         const vn = Number(s.vorlagenN) || 0;
         out.push({ sec: 'vorlagen', go: 'vorlagen', ico: 'ablauf', label: 'Gespeicherte Abläufe', meta: vn > 0 ? String(vn) : 'noch keine' });
         out.push({ sec: 'werkzeuge', go: 'gebote', ico: 'gebote', label: 'Gebots-Helfer', meta: s.bidText ? String(s.bidText) : '' });
@@ -10234,6 +10310,7 @@
         { id: 'ueberblick', group: 'Werkzeuge', label: 'Verein im Überblick', words: 'bestand rating liga nation', go: { ort: 'start', flash: 'clubview' } },
         { id: 'gauntlet', group: 'Werkzeuge', label: 'Gauntlet-Teams', words: 'teams chemie meta', go: { ort: 'start', flash: 'gauntlet-open' } },
         { id: 'itemscore', group: 'Werkzeuge', label: 'Item Score kaufen', words: 'punkte streamlined storage gold nachkaufen', go: { ort: 'start', flash: 'scorebuy' } },
+        { id: 'bronze', group: 'Werkzeuge', label: 'Bronze in Punkte-SBCs', words: 'streamlined angefangen abgelaufen entschädigung niedrigste karte', go: { ort: 'start', flash: 'bronze' } },
         { id: 'aktivitaet', group: 'Aktivität', label: 'Aktivität', words: 'freigaben aufträge protokoll meldungen heute ki nachricht verlauf', go: { ort: 'aktivitaet' } },
         { id: 'kaufbuch', group: 'Aktivität', label: 'Kaufbuch', words: 'käufe bought', go: { ort: 'aktivitaet', open: 'ki-ledger-box' } },
         { id: 'set-regeln', group: 'Einstellungen', label: 'Regeln', words: 'kartenwahl rarity verbrauchen überschuss rare totw sperren rückfallweg tabelle kosten item score schonen', go: { set7: 'regeln' } },
@@ -10988,7 +11065,7 @@
         const flag = function (f) { try { return !!f(); } catch (e) { return false; } };
         b.running = flag(function () { return buyBusy; }) || flag(function () { return sbcSolveBusy; }) || flag(function () { return futbinBusy; }) ||
             flag(function () { return hybridClubBusy; }) || flag(function () { return galleryBusy; }) || flag(function () { return sellBusy; }) ||
-            flag(function () { return gauntletBusy; }) || flag(function () { return pointsBusy; }) || flag(function () { return pointsBuyBusy; }) || flag(function () { return scoreBuyBusy; }) ||
+            flag(function () { return gauntletBusy; }) || flag(function () { return pointsBusy; }) || flag(function () { return pointsBuyBusy; }) || flag(function () { return scoreBuyBusy; }) || flag(function () { return bronzeBusy; }) ||
             flag(function () { return bidHelperBusy; }) || flag(function () { return bidPlanBusy; }) || flag(function () { return STATE.packOpenBusy; }) ||
             flag(function () { return ptRun.kind; }) || flag(function () { return vorlagenRun && !vorlagenRun.fertig; }) ||
             flag(function () { return (ui.run && ui.run.disabled) || (ui.batchPlan && ui.batchPlan.disabled); });
@@ -10997,7 +11074,7 @@
             b.result = tabCurrent === 'kaufen' ? (filled('sbc-opt-futbin-result') || filled('sbc-opt-hybrid-club-result'))
                 : (filled('sbc-opt-result') || filled('sbc-opt-points-result') || filled('sbc-opt-points-buyres') ||
                     !!(ui.planResult && !ui.planResult.classList.contains('sbc-opt-hidden')));
-        } else if (view === 'start') b.result = filled('sbc-opt-tools-result') || filled('sbc-opt-clubview-result') || filled('sbc-opt-gauntlet-result') || filled('sbc-opt-scorebuy-result');
+        } else if (view === 'start') b.result = filled('sbc-opt-tools-result') || filled('sbc-opt-clubview-result') || filled('sbc-opt-gauntlet-result') || filled('sbc-opt-scorebuy-result') || filled('sbc-opt-bronze-result');
         else if (view === 'gebote') b.result = filled('sbc-opt-bid-result');
         // v6.60.0: Galerie - ein offenes Set, eine Verkaufs-Vorschau oder ein Zwischenstand ist ein Ergebnis (die Liste und der Leerzustand nicht)
         else if (view === 'galerie') b.result = ptGal.kind === 'set' || ptGal.kind === 'verkauf' || ptGal.kind === 'sonst';
@@ -11059,6 +11136,7 @@
                 });
             } catch (e) {}
             try { st.vorlagenN = vorlagenLoad().length; } catch (e) {}
+            st.bronzeN = bronzeHint();
             const bs = document.getElementById('sbc-opt-bid-summary');
             if (bs) st.bidText = String(bs.textContent || '').replace(/\s+/g, ' ').trim();
             ptOrtSetHtml('sbc-opt-start7', ptStartHtml(ptStartItems(st)));
@@ -11138,6 +11216,7 @@
         if (target === 'galerie-sell') { setTab('galerie', false); ptFlash(document.getElementById('sbc-opt-gallery-sell')); return; }
         if (target === 'gebote') { setBuyMode('gebote', false); setTab('kaufen', false); return; }
         if (target === 'vorlagen') { if (ui.vorlagenBtn) ui.vorlagenBtn.click(); }
+        if (target === 'bronze') { ptOrtGo('start'); ptFlash(document.getElementById('sbc-opt-bronze')); onBronzeClick(); } // v6.77.0: prueft nur, abgegeben wird nach Freigabe
     }
     /** Kontextzeile ausserhalb von "Loesen" (fuer syncCtxLine); null = die Zeile der SBC gilt. */
     function ptOrtLineNow() {
@@ -12365,6 +12444,11 @@
                     <button type="button" class="sbc-opt-tip" aria-label="Info: Item Score kaufen" aria-expanded="false" data-tip="Zeigt je Rating die Coins je Punkt (fut.gg) und plant die günstigsten normalen Gold-Karten für dein Ziel. Gekauft wird nach Rückfrage langsam mit Pausen, höchstens 30 Karten je Lauf und 60 am Tag.">i</button>
                     </div>
                     <div class="sbc-opt-result" id="sbc-opt-scorebuy-result"></div>
+                    <div class="sbc-opt-withtip">
+                    <button type="button" class="sbc-opt-btn ghost" id="sbc-opt-bronze"><span>Bronze in Punkte-SBCs</span></button>
+                    <button type="button" class="sbc-opt-tip" aria-label="Info: Bronze in Punkte-SBCs" aria-expanded="false" data-tip="Sucht laufende Punkte-SBCs, in denen noch keine Karte liegt, und gibt nach Freigabe je eine deiner niedrigsten Bronze-Karten ab. Läuft eine angefangene SBC ab, gibt EA dafür ein Pack.">i</button>
+                    </div>
+                    <div class="sbc-opt-result" id="sbc-opt-bronze-result"></div>
                     <div class="sbc-opt-withtip">
                     <button class="sbc-opt-btn ghost" id="sbc-opt-diag">Diagnose kopieren</button>
                     <button type="button" class="sbc-opt-tip" aria-label="Info: Diagnose" aria-expanded="false" data-tip="JSON-Report für die Fehlersuche: landet in der Zwischenablage und in der Konsole bzw. im App-Log.">i</button>
@@ -19232,9 +19316,10 @@ const HybridSbcEa = (() => {
     let bidRoundStop = false;
     let bidRoundPending = null; // { stamp, n, range, cap, persona, at }
     /** Andere Laeufe, mit denen der Helfer nie parallel laeuft (Kauf, Listen, Galerie, SBC-Abgabe/Planung, Vorlagen). */
-    function bidOtherRunBusy() {
+    function bidOtherRunBusy(own) {
         try {
             if (buyBusy || sbcSolveBusy || sellBusy || galleryBusy || pointsBuyBusy || scoreBuyBusy) return 'Gerade läuft ein Kauf-, Verkaufs- oder Galerie-Lauf.';
+            if (bronzeBusy && own !== 'bronze') return 'Gerade läuft „Bronze in Punkte-SBCs“.';
             if (vorlagenRun && !vorlagenRun.fertig) return 'Gerade läuft eine Vorlage.';
             if (ui.batchRun && ui.batchRun.disabled && ui.batchPlan && ui.batchPlan.disabled) return 'Gerade wird eine SBC geplant oder abgegeben.';
         } catch (e) {}
@@ -20707,6 +20792,7 @@ const HybridSbcEa = (() => {
         if (ui.gauntletOpen && !ui.gauntletOpen.dataset.wired) { ui.gauntletOpen.dataset.wired = '1'; ui.gauntletOpen.addEventListener('click', onGauntletOpenClick); }
         if (ui.clubView && !ui.clubView.dataset.wired) { ui.clubView.dataset.wired = '1'; ui.clubView.addEventListener('click', onClubViewClick); }
         { const sb = document.getElementById('sbc-opt-scorebuy'); if (sb && !sb.dataset.wired) { sb.dataset.wired = '1'; sb.addEventListener('click', onScoreBuyClick); } } // v6.62.0
+        { const bz = document.getElementById('sbc-opt-bronze'); if (bz && !bz.dataset.wired) { bz.dataset.wired = '1'; bz.addEventListener('click', onBronzeClick); } } // v6.77.0
         if (ui.mcpChatOk && !ui.mcpChatOk.dataset.wired) {
             ui.mcpChatOk.dataset.wired = '1';
             ui.mcpChatOk.checked = galleryChatOkEnabled();
@@ -22865,7 +22951,7 @@ const HybridSbcEa = (() => {
                  limit: (() => { try { return Number(wa.vm.getSelectionLimit()) || 30; } catch (e) { return 30; } })() };
     }
     /** Alle Karten eines Stapels, die EA fuer DIESE Challenge zulaesst (mit sbsScore) - EAs eigene Suche der Auswahl-Ansicht. */
-    async function pointsFetchPile(challengeId, pile, onPage) {
+    async function pointsFetchPile(challengeId, pile, onPage, stop) {
         if (typeof window.UTSearchCriteriaDTO !== 'function' || !window.services || !window.services.Club) throw new Error('EAs Club-Suche fehlt.');
         const out = [];
         for (let page = 0; page < 25; page++) {
@@ -22883,6 +22969,7 @@ const HybridSbcEa = (() => {
             if (onPage) onPage(out.length);
             const r = (res && (res.response || res.data)) || {};
             if (r.retrievedAll || !items.length) break;
+            if (stop && stop(out)) break; // v6.77.0: nur der Anfang der Liste wird gebraucht
             await sleep(400);
         }
         return out;
@@ -23011,6 +23098,195 @@ const HybridSbcEa = (() => {
         ['_refreshCurrentPage', '_updateProgressBar', '_refreshSelectionControls'].forEach(fn => { try { if (typeof wa.ctrl[fn] === 'function') wa.ctrl[fn](); } catch (e) {} });
         let score = null; try { score = vm.getSelectedScore(); } catch (e) {}
         return { selected: n, score: score };
+    }
+    // ---- v6.77.0 Bronze in Punkte-SBCs: je angefangener Punkte-SBC gibt es beim Ablaufen ein Pack --------------
+    let bronzeBusy = false;
+    function bronzeSetView(s) {
+        const call = (o, f) => { try { return typeof o[f] === 'function' ? o[f]() : null; } catch (e) { return null; } };
+        return { id: s.id, name: s.name || ('Set ' + s.id), oneClick: Number(s.scoreRequirement) > 0, complete: !!call(s, 'isComplete'), expired: !!call(s, 'hasExpired'),
+                 expires: !s.notExpirable, score: Number(s.totalSubmittedScore) || 0, count: Number(s.challengesCount) || 1, done: Number(s.challengesCompletedCount) || 0,
+                 challenges: (call(s, 'getChallenges') || []).map(c => ({ id: c.id, name: c.name || '', req: Number(c.scoreRequirement) || 0, score: Number(c.submittedScore) || 0,
+                     completed: !!call(c, 'isCompleted'), expired: !!call(c, 'hasExpired') })) };
+    }
+    /** Offene Punkte-SBCs ohne Karte, nur aus dem, was EAs SBC-Bereich schon geladen hat - keine Anfrage. */
+    function bronzeHint() {
+        try { return BronzeCore.hint((window.services.SBC.currentSetsData().sets || []).map(bronzeSetView)); } catch (e) { return 0; }
+    }
+    function bronzeSignature(ch) {
+        try {
+            return BronzeCore.signature(ch.eligibilityOperation, ch.eligibilityRequirements.map(r => ({ scope: r.scope, count: r.count, pairs: r.kvPairs.keys().map(k => [k, r.kvPairs.get(k)]) })));
+        } catch (e) { return null; }
+    }
+    /** Warum nicht starten? null = frei. */
+    function bronzeBlock() {
+        const S = window.services && window.services.SBC;
+        if (!S || !['requestSets', 'currentSetsData', 'requestChallengesForSet', 'initiateOneClickChallenge', 'submitOneClickChallenge'].every(f => typeof S[f] === 'function')) return 'EAs Punkte-SBC-Funktionen sind nicht da – die Web App ganz laden lassen.';
+        if (!sessionReady()) return 'EA-Sitzung noch nicht erfasst – einmal im Spiel klicken.';
+        if (STATE.loading) return 'Der Verein lädt noch – gleich noch einmal tippen.';
+        if (!STATE.poolFullLoadDone || !STATE.pool || !STATE.pool.length) return 'Erst den Verein laden.'; // nur mitgelesen = Storage und Evos fehlen
+        if (pointsBusy || STATE.packOpenBusy || bidHelperBusy) return 'Gerade läuft etwas anderes – danach noch einmal tippen.';
+        return bidOtherRunBusy();
+    }
+    function bronzeFailText(status) {
+        if (isSessionExpired(status)) return 'EA-Sitzung abgelaufen – im Spiel einmal navigieren, dann neu starten.';
+        if (isRateLimit(status)) return 'EA bremst gerade – in ein paar Minuten noch einmal.';
+        return 'EA lehnt ab (HTTP ' + (status != null ? status : '?') + ').';
+    }
+    /** Pruefen und planen: Hub lesen, Challenges je Set, je Challenge die niedrigste zulaessige Bronze-Karte. Gibt nichts ab. */
+    async function bronzePlan(diag, say) {
+        const S = window.services.SBC, P = window.PileSearchType || {};
+        const fail = (what, r) => { const e = new Error(what + ': ' + bronzeFailText(r && r.status)); e.stop = isSessionExpired(r && r.status) || isRateLimit(r && r.status); return e; };
+        say('EAs SBC-Liste wird gelesen …');
+        const hub = await obsPromise(S.requestSets());
+        if (!hub || !hub.success) throw fail('SBC-Liste', hub);
+        const sets = (S.currentSetsData().sets || []).filter(s => s && Number(s.scoreRequirement) > 0);
+        const plan = { jobs: [], started: 0, forever: [], unread: [], noCard: [] };
+        const todo = [];
+        sets.forEach(s => {
+            const st = BronzeCore.state(bronzeSetView(s));
+            if (st === 'offen' || st === 'unklar') todo.push(s); else if (st === 'angefangen') plan.started++; else if (st === 'ewig') plan.forever.push(s.name);
+        });
+        diag.sets = sets.length; diag.toCheck = todo.length;
+        try { diag.packsWaiting = S.getCompensationRewards().length; } catch (e) {}
+        const open = [];
+        for (let i = 0; i < todo.length; i++) {
+            const set = todo[i];
+            say('Punkte-SBC ' + (i + 1) + ' von ' + todo.length + ' wird geprüft …', i, todo.length);
+            const cached = set.getChallenges().length > 0;
+            const r = await obsPromise(S.requestChallengesForSet(set));
+            if (!r || !r.success) { const e = fail(set.name, r); if (e.stop) throw e; plan.unread.push(set.name); continue; }
+            // EAs Client frischt submittedScore an schon bekannten Challenges nicht auf (Bundle 11502, update()): die Antwort zaehlt mit.
+            const seen = new Map(((r.data && r.data.challenges) || []).map(c => [c.id, Number(c.submittedScore) || 0]));
+            const o = BronzeCore.openOf(bronzeSetView(set)).filter(c => !(seen.get(c.id) > 0));
+            if (!o.length) plan.started++;
+            o.forEach(c => open.push({ set: set, ch: set.getChallenge(c.id), label: set.name + (c.name && c.name !== set.name ? ' › ' + c.name : '') }));
+            if (!cached && i + 1 < todo.length) await sleep(randomBetween(350, 700));
+        }
+        diag.open = open.length;
+        // Nur Karten aus dem (evo- und leihfreien) Pool; EAs Suche sagt, welche davon die Challenge zulaesst.
+        const locks = pointsLockedSet(), bronze = new Map();
+        STATE.pool.forEach(p => { if (BronzeCore.isBronze(p)) bronze.set(String(p.id), p); });
+        const storageToo = Array.from(bronze.values()).some(p => p.isStorage);
+        diag.bronze = bronze.size;
+        const bySig = new Map(), skipped = diag.skipped = { locked: 0, favourite: 0, squad: 0 };
+        for (let i = 0; i < open.length && bronze.size; i++) {
+            const o = open[i], sig = bronzeSignature(o.ch), key = sig == null ? 'ch:' + o.ch.id : sig;
+            if (!bySig.has(key)) {
+                say('Zulässige Bronze-Karten werden gesucht … ' + (i + 1) + ' von ' + open.length, i, open.length);
+                if (bySig.size) await sleep(400);
+                let items = await pointsFetchPile(o.ch.id, P.CLUB, null, BronzeCore.enough);
+                if (storageToo) { await sleep(400); items = items.concat(await pointsFetchPile(o.ch.id, P.STORAGE, null, BronzeCore.enough)); }
+                bySig.set(key, items.filter(it => {
+                    const p = it && bronze.get(String(it.id));
+                    if (!p) return false;
+                    if (pointsIsEvoItem(it)) return false;
+                    if (pointsIsLocked(it, locks)) { skipped.locked++; return false; }
+                    if (it.isFavorite) { skipped.favourite++; return false; }
+                    try { if (window.services.SBC.isItemInSquad(Number(it.id))) { skipped.squad++; return false; } } catch (e) {}
+                    return true;
+                }).map(it => { const p = bronze.get(String(it.id)); return { id: p.id, rating: p.rating, untradeable: p.untradeable, isStorage: p.isStorage, name: entityName(it) || displayName(p), p: p }; }));
+            }
+            o.cards = bySig.get(key);
+        }
+        diag.searches = bySig.size;
+        BronzeCore.assign(open).forEach(a => { if (a.card) plan.jobs.push({ set: a.job.set, ch: a.job.ch, label: a.job.label, card: a.card }); else plan.noCard.push(a.job.label); });
+        return plan;
+    }
+    /** Abgeben: je Challenge starten (falls noetig) und GENAU EINE Karte. Nie ein zweiter Versuch fuer dieselbe Challenge. */
+    async function bronzeSubmitAll(jobs, persona, diag) {
+        const S = window.services.SBC, out = { ok: [], bad: [], stopped: null };
+        const steps = diag.run = [];
+        let streak = 0;
+        for (let i = 0; i < jobs.length; i++) {
+            const j = jobs[i], step = { sbc: j.label, id: j.ch.id, card: j.card.rating };
+            if (i > 0) await sleep(randomBetween(1200, 2400));
+            if (ptRunStopWanted()) { out.stopped = 'Auf Wunsch gestoppt.'; break; }
+            if (ownPersonaId() !== persona) { out.stopped = 'Anderer Account – gestoppt.'; break; }
+            steps.push(step);
+            if (Number(j.ch.submittedScore) > 0 || !STATE.poolById.has(j.card.id)) { step.skip = 'inzwischen erledigt'; continue; }
+            showProgress(i + 1, jobs.length, j.label + ': ' + j.card.name + ' (' + j.card.rating + ')', '', 'Punkte-SBC');
+            let status = null, sent = false;
+            try {
+                let r = null;
+                if (j.ch.hasNotStarted()) {
+                    r = await obsPromise(S.initiateOneClickChallenge(j.ch));
+                    step.start = status = r && r.status;
+                    if (r && r.success) await sleep(randomBetween(300, 700));
+                }
+                if (!r || r.success) {
+                    sent = true;
+                    r = await obsPromise(S.submitOneClickChallenge(j.ch, j.set, [Number(j.card.id)]));
+                    step.submit = status = r && r.status;
+                    step.score = r && r.data ? r.data.submittedScore : null;
+                }
+                if (sent && r && r.success && Number(step.score) > 0) { removeFromPool([j.card.p]); out.ok.push(j); streak = 0; continue; }
+            } catch (e) {
+                step.error = String(e && e.message || e);
+                // Keine Antwort: die Karte KANN abgegeben sein - nicht weitermachen, nicht wiederholen.
+                out.bad.push(j); out.stopped = 'Keine Antwort von EA bei „' + j.label + '“ – dort im Spiel nachsehen.'; break;
+            }
+            out.bad.push(j); streak++;
+            if (isSessionExpired(status) || isRateLimit(status) || streak >= 2) { out.stopped = bronzeFailText(status); break; }
+        }
+        return out;
+    }
+    function bronzeRowsHtml(jobs) {
+        return jobs.map(j => '<div class="sbc-opt-item"><div class="sbc-opt-item-top"><span class="sbc-opt-item-title">' + escapeHtml(j.label) + '</span></div><div class="sbc-opt-item-meta">' +
+            escapeHtml(j.card.name + ' (' + j.card.rating + ')') + (j.card.isStorage ? ' · Storage' : '') + '</div></div>').join('');
+    }
+    function bronzeNotesHtml(plan, diag) {
+        const line = t => '<div class="sbc-opt-dim">' + escapeHtml(t) + '</div>';
+        return (plan.noCard.length ? '<div class="sbc-opt-warn">⚠ Keine passende Bronze-Karte: ' + escapeHtml(plan.noCard.join(', ')) + '</div>' : '') +
+            (plan.unread.length ? '<div class="sbc-opt-warn">⚠ Nicht lesbar: ' + escapeHtml(plan.unread.join(', ')) + '</div>' : '') +
+            (plan.started ? line('Schon angefangen: ' + plan.started + (plan.started === 1 ? ' SBC' : ' SBCs')) : '') +
+            (plan.forever.length ? line('Läuft nie ab, also kein Pack: ' + plan.forever.join(', ')) : '') +
+            (diag.packsWaiting ? line('Aus abgelaufenen SBCs warten Belohnungen – EAs SBC-Bereich öffnen.') : '');
+    }
+    async function onBronzeClick() {
+        if (bronzeBusy) return;
+        const box = document.getElementById('sbc-opt-bronze-result'), btn = document.getElementById('sbc-opt-bronze');
+        if (!box) return;
+        const block = bronzeBlock();
+        if (block) { toast(block, 'warn'); return; }
+        const show = html => { box.classList.add('show'); box.innerHTML = html; };
+        const persona = ownPersonaId(), diag = STATE.diag.bronzeFill = { at: Date.now() };
+        bronzeBusy = true; setBtnBusy(btn, true, 'Prüfe …');
+        try {
+            const plan = await bronzePlan(diag, (t, k, n) => show(n ? progressHtml(t, k, n) : '<div class="sbc-opt-dim">' + escapeHtml(t) + '</div>'));
+            const n = plan.jobs.length, notes = bronzeNotesHtml(plan, diag);
+            diag.plan = { jobs: n, started: plan.started, forever: plan.forever, unread: plan.unread, noCard: plan.noCard };
+            if (!n) { show('<div class="sbc-opt-dim">' + (plan.noCard.length || plan.unread.length ? 'Nichts abzugeben.' : 'In jeder laufenden Punkte-SBC liegt schon eine Karte.') + '</div>' + notes); return; }
+            const sbcs = n === 1 ? '1 Punkte-SBC' : n + ' Punkte-SBCs';
+            show('<div class="sbc-opt-head"><span>Noch ohne Karte</span><span class="count">' + n + '</span></div>' + bronzeRowsHtml(plan.jobs) + notes);
+            const unt = plan.jobs.filter(j => j.card.untradeable).length;
+            const ok = await uiConfirm(box, {
+                title: 'Je eine Bronze-Karte in ' + sbcs + ' abgeben?',
+                facts: [['Danach weg', n + (n === 1 ? ' Karte' : ' Karten')], ['Davon unverkäuflich', String(unt)], ['Höchstes Rating', String(Math.max.apply(null, plan.jobs.map(j => j.card.rating)))]],
+                text: 'Läuft eine angefangene SBC ab, gibt EA dafür ein Pack. Abgegebene Karten kommen nicht zurück.',
+                details: { label: 'SBCs und Karten', lines: plan.jobs.map(j => j.label + ': ' + j.card.name + ' (' + j.card.rating + ')') },
+                danger: true, yes: { label: n === 1 ? 'Ja, abgeben' : 'Ja, alle abgeben', attrs: { 'data-hold': '600' } }, timeoutMs: 3 * 60 * 1000 },
+                () => ownPersonaId() + ':' + !!STATE.loading);
+            diag.confirmed = ok;
+            if (!ok) return;
+            const late = bidOtherRunBusy('bronze');
+            if (late) { toast(late, 'warn'); return; }
+            let res;
+            ptRunBegin('bronze');
+            try { res = await bronzeSubmitAll(plan.jobs, persona, diag); } finally { ptRunEnd(); }
+            const msg = res.ok.length + ' von ' + sbcs + ' angefangen.' + (res.stopped ? ' ' + res.stopped : '');
+            diag.result = { ok: res.ok.length, bad: res.bad.length, stopped: res.stopped };
+            const all = !res.stopped && !res.bad.length;
+            finishProgress(msg, all);
+            toast(msg, all ? 'ok' : 'warn');
+            show('<div class="sbc-opt-dim">' + escapeHtml(msg) + '</div>' +
+                (res.bad.length ? '<div class="sbc-opt-warn">⚠ Nicht bestätigt: ' + escapeHtml(res.bad.map(j => j.label).join(', ')) + '</div>' : '') + bronzeRowsHtml(res.ok) + notes);
+        } catch (e) {
+            diag.error = String(e && e.message || e);
+            reportError('Bronze in Punkte-SBCs', e);
+            show('<div class="sbc-opt-warn">⚠ ' + escapeHtml(diag.error) + '</div>');
+        } finally {
+            bronzeBusy = false; setBtnBusy(btn, false);
+        }
     }
     let pointsBusy = false;
     async function onPointsRunClick() {
@@ -27480,7 +27756,7 @@ const HybridSbcEa = (() => {
             // Futbin-Loesungssuche (v5.16.0): Bruecke, URL, Kandidaten mit
             // Kosten, Marktabfragen, Fehler, eingefuegte Loesung.
             hybridSbc: STATE.diag.hybridSbc || null,
-            futbin: STATE.diag.futbin, futbinBuyRefresh: STATE.diag.futbinBuyRefresh || null, gallery: STATE.diag.gallery || null, galleryEaCollect: STATE.diag.galleryEaCollect || null, gauntlet: STATE.diag.gauntlet || null, clubView: STATE.diag.clubView || null, batchSpare: STATE.diag.batchSpare || null, mcp: STATE.diag.mcp || null, relay: STATE.diag.relay || null, liveChecks: liveChecksForReport(liveChecksLoad(), Date.now()), buyLedger: (function () { try { return buyLedgerLoad().slice(-50); } catch (e) { return null; } })(), protokoll: (function () { try { return ptLogAdd(ptLogLoad(), null, Date.now(), PT_LOG_MAX).slice(-50); } catch (e) { return null; } })(), marketBudget: (function () { try { return marketGuardSnapshot(marketGuardLoad(), Date.now()); } catch (e) { return null; } })(), points: STATE.diag.points || null, pointsBuy: STATE.diag.pointsBuy || null, scoreBuy: STATE.diag.scoreBuy || null, galleryTokens: (function () { try { const p = ownPersonaId(); return p ? galleryTokensForReport(galleryTokenBookLoad(p), Date.now()) : null; } catch (e) { return null; } })(), galleryCheck: STATE.diag.galleryCheck || null, gallerySell: STATE.diag.gallerySell || null, tradepileSell: STATE.diag.tradepileSell || null, clientTradeSamples: STATE.diag.clientTradeSamples || null, handBuys: STATE.diag.handBuys || null, bidHelper: (function () { try { return bidHelperReport(STATE.diag.bidCapture, STATE.diag.bidRuns); } catch (e) { return null; } })(), bidSbc: (function () { try { const b = STATE.diag.bidSbc; if (!b) return null; const pl = STATE.batch; return Object.assign({}, b, { done: pl && pl.bidOnly && pl.bidStamp === b.stamp ? (pl.usedChallengeIds || []).length : null }); } catch (e) { return null; } })(),
+            futbin: STATE.diag.futbin, futbinBuyRefresh: STATE.diag.futbinBuyRefresh || null, gallery: STATE.diag.gallery || null, galleryEaCollect: STATE.diag.galleryEaCollect || null, gauntlet: STATE.diag.gauntlet || null, clubView: STATE.diag.clubView || null, batchSpare: STATE.diag.batchSpare || null, mcp: STATE.diag.mcp || null, relay: STATE.diag.relay || null, liveChecks: liveChecksForReport(liveChecksLoad(), Date.now()), buyLedger: (function () { try { return buyLedgerLoad().slice(-50); } catch (e) { return null; } })(), protokoll: (function () { try { return ptLogAdd(ptLogLoad(), null, Date.now(), PT_LOG_MAX).slice(-50); } catch (e) { return null; } })(), marketBudget: (function () { try { return marketGuardSnapshot(marketGuardLoad(), Date.now()); } catch (e) { return null; } })(), points: STATE.diag.points || null, pointsBuy: STATE.diag.pointsBuy || null, scoreBuy: STATE.diag.scoreBuy || null, bronzeFill: STATE.diag.bronzeFill || null, galleryTokens: (function () { try { const p = ownPersonaId(); return p ? galleryTokensForReport(galleryTokenBookLoad(p), Date.now()) : null; } catch (e) { return null; } })(), galleryCheck: STATE.diag.galleryCheck || null, gallerySell: STATE.diag.gallerySell || null, tradepileSell: STATE.diag.tradepileSell || null, clientTradeSamples: STATE.diag.clientTradeSamples || null, handBuys: STATE.diag.handBuys || null, bidHelper: (function () { try { return bidHelperReport(STATE.diag.bidCapture, STATE.diag.bidRuns); } catch (e) { return null; } })(), bidSbc: (function () { try { const b = STATE.diag.bidSbc; if (!b) return null; const pl = STATE.batch; return Object.assign({}, b, { done: pl && pl.bidOnly && pl.bidStamp === b.stamp ? (pl.usedChallengeIds || []).length : null }); } catch (e) { return null; } })(),
             futbinBuy: STATE.diag.futbinBuy || null,
             futbinBuyPlan: STATE.diag.futbinBuyPlan || null,
             marketUrls: STATE.diag.marketUrls,

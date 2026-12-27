@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.71.0
+// @version      6.72.0
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.71.0';
+    const VERSION = '6.72.0';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -8902,6 +8902,46 @@
         .sbc-opt-switch input:checked + .track::after { background:var(--pt-fg-on-accent); }
         .sbc-opt-gal-line .bar, .sbc-opt-bar { border-radius:var(--pt-radius-full); background:var(--pt-bg-well); box-shadow:var(--pt-dent); }
         .sbc-opt-gal-line .fill, .sbc-opt-bar-fill { border-radius:var(--pt-radius-full); background:var(--pt-accent); }
+        /* Galerie (v6.72.0): die beste Note als Sticker, Preis je Token gross, Aushang im Set, Ergebnis zuerst beim Verkauf */
+        #sbc-opt-panel[data-view7="galerie"] .sbc-opt-ctxline > .sbc-opt-meta { font-family:var(--pt-font-display); font-weight:var(--pt-weight-bold); font-size:var(--pt-type-title); color:var(--pt-fg-default); }
+        #sbc-opt-panel[data-gal7="set"] #sbc-opt-ctx-sub { display:none; }
+        .sbc-opt-stk.note { flex:0 0 auto; width:38px; max-width:none; aspect-ratio:29 / 38; border-width:3px; font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-num); }
+        .sbc-opt-stk.note.leer { border-width:1px; }
+        .sbc-opt-stk.note.gross { width:56px; font-size:var(--pt-type-hero); }
+        .sbc-opt-listline.mit-platz > .sbc-opt-stk.note { border-width:2px; font-size:var(--pt-type-body); }
+        #sbc-opt-panel .sbc-opt-gal-set { display:grid; grid-template-columns:auto minmax(0, 1fr) auto; align-items:center; gap:0 var(--pt-space-3); padding-bottom:var(--pt-space-1); }
+        .sbc-opt-gal-set > .sbc-opt-stk.note { grid-area:1 / 1 / span 2; }
+        .sbc-opt-gal-set > .sbc-opt-item-top, .sbc-opt-gal-set > .sbc-opt-gal-line { display:contents; }
+        .sbc-opt-gal-set > .sbc-opt-item-top > .sbc-opt-rowbtn { grid-area:1 / 2; min-height:32px; white-space:normal; line-height:1.2; }
+        .sbc-opt-gal-set > .sbc-opt-item-top > .sbc-opt-item-num { grid-area:1 / 3; align-self:end; text-align:right; font-family:var(--pt-font-display); font-size:var(--pt-type-num); font-weight:var(--pt-weight-bold); line-height:1.1; }
+        .sbc-opt-gal-set .sbc-opt-item-num small { font-size:var(--pt-type-meta); font-weight:var(--pt-weight-regular); color:var(--pt-fg-muted); }
+        .sbc-opt-gal-set .stand { grid-area:2 / 2; display:flex; align-items:center; gap:var(--pt-space-2); min-width:0; }
+        .sbc-opt-gal-set .stand > .bar { flex:1 1 auto; height:6px; }
+        .sbc-opt-gal-set .stand > .v { flex:0 0 auto; white-space:nowrap; font-size:var(--pt-type-label); }
+        .sbc-opt-gal-set .tok { grid-area:2 / 3; text-align:right; white-space:nowrap; font-size:var(--pt-type-label); color:var(--pt-fg-muted); }
+        .sbc-opt-gal-set .tok > b { color:var(--pt-fg-default); }
+        .sbc-opt-gal-set .fuss { grid-area:3 / 2 / auto / -1; margin-bottom:calc(-1 * var(--pt-space-2)); display:flex; align-items:center; gap:var(--pt-space-2); min-height:var(--pt-control-h); font-size:var(--pt-type-label); color:var(--pt-fg-muted); }
+        .sbc-opt-gal-set .fuss > .grow { flex:1 1 auto; min-width:0; white-space:nowrap; }
+        .sbc-opt-gal-set .fuss > .sbc-opt-btn.link { width:auto; min-width:var(--pt-control-h); min-height:var(--pt-control-h); margin:0 calc(-1 * var(--pt-space-2)) 0 0; text-align:center; }
+        .sbc-opt-gal-set > .sbc-opt-fb-meta, .sbc-opt-gal-set > .sbc-opt-btn { grid-column:1 / -1; }
+        .sbc-opt-gal-set > .sbc-opt-btn { margin:var(--pt-space-1) 0 var(--pt-space-2); }
+        .sbc-opt-gal-set.zu-teuer:not(.is-picked) > .sbc-opt-stk.note { opacity:.55; }
+        .sbc-opt-gal-hero { margin:0 0 var(--pt-space-3); padding:var(--pt-space-3); border-radius:var(--pt-radius-md); background:var(--pt-bg-tile); box-shadow:var(--pt-edge); }
+        .sbc-opt-gal-hero .kopf { display:flex; align-items:center; gap:var(--pt-space-3); }
+        .sbc-opt-gal-hero .bringt, .sbc-opt-gal-hero .kostet { display:flex; flex-direction:column; min-width:0; font-size:var(--pt-type-label); color:var(--pt-fg-muted); }
+        .sbc-opt-gal-hero .kostet { margin-left:auto; text-align:right; }
+        .sbc-opt-gal-hero .kopf b { font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-hero); line-height:1; color:var(--pt-fg-default); }
+        .sbc-opt-stickers.galerie { display:grid; grid-template-columns:repeat(auto-fit, minmax(22px, 1fr)); gap:3px; margin-top:var(--pt-space-3); }
+        .sbc-opt-stickers.galerie > .sbc-opt-stk { max-width:44px; aspect-ratio:29 / 38; font-size:var(--pt-type-body); }
+        .sbc-opt-stickers.galerie > .sbc-opt-stk:not(.leer) { animation:pt-kleben .24s cubic-bezier(.2, .9, .3, 1) backwards; animation-delay:calc(var(--i, 0) * 25ms); }
+        .sbc-opt-result:has(> #sbc-opt-sell-markup) { display:flex; flex-direction:column; }
+        .sbc-opt-result:has(> #sbc-opt-sell-markup) > :is(.sbc-opt-summary, .sbc-opt-warn, .sbc-opt-net) { order:-1; }
+        .sbc-opt-result:has(> #sbc-opt-sell-markup) > .sbc-opt-summary { margin:0; font-size:var(--pt-type-label); color:var(--pt-fg-muted); }
+        #sbc-opt-sell-markup > .sbc-opt-chip, #sbc-opt-gallery-sort > .sbc-opt-chip { flex:1 1 auto; padding-left:var(--pt-space-0-5); padding-right:var(--pt-space-0-5); white-space:nowrap; }
+        #sbc-opt-sell-markup > .sbc-opt-chip { font-size:var(--pt-type-label); }
+        .sbc-opt-net { border:none; border-radius:var(--pt-radius-md); box-shadow:var(--pt-edge); padding:var(--pt-space-3); }
+        .sbc-opt-net-label { letter-spacing:0; text-transform:none; font-size:var(--pt-type-label); }
+        .sbc-opt-net-value { font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-sum); line-height:1; }
         /* Karten: Glanz, Schatten, heben sich unter der Maus */
         .sbc-opt-stk:not(.leer) { box-shadow:var(--pt-lift-card); }
         .sbc-opt-stk.leer, .sbc-opt-karten-sum { background:var(--pt-bg-well); }
@@ -8934,7 +8974,7 @@
             #sbc-opt-panel.open { animation: none; }
             #sbc-opt-ctx-title { animation: none; }
             #sbc-opt-panel #sbc-opt-futbin-result .sbc-opt-stk:not(.leer) { animation: none; }
-            .sbc-opt-karten > .sbc-opt-batch-card { animation: none; }
+            .sbc-opt-karten > .sbc-opt-batch-card, .sbc-opt-stickers.galerie > .sbc-opt-stk:not(.leer) { animation: none; }
             .sbc-opt-tab-btn.on::after, .sbc-opt-chip.on, .sbc-opt-chip.on:hover, #sbc-opt-act:not(.is-blocked):not(:disabled)::before,
             #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"] { animation: none; }
             .sbc-opt-karten > .sbc-opt-batch-card:hover { transform: none; }
@@ -11649,7 +11689,7 @@
                     </div>
                     <label class="sbc-opt-chiplabel">Reihenfolge</label>
                     <div class="sbc-opt-chips" id="sbc-opt-gallery-sort">
-                        <button type="button" class="sbc-opt-chip on" data-sort="guenstig">Günstigste Tokens</button>
+                        <button type="button" class="sbc-opt-chip on" data-sort="guenstig">Günstigste</button>
                         <button type="button" class="sbc-opt-chip" data-sort="fertig">Fast fertig</button>
                         <button type="button" class="sbc-opt-chip" data-sort="tokens">Meiste Tokens</button>
                     </div>
@@ -16854,6 +16894,12 @@ const HybridSbcEa = (() => {
             have.map(function (x, i) { return '<span class="sbc-opt-stk ' + x.kind + '" style="--i:' + i + '">' + (x.r || '') + '</span>'; }).join('') +
             '<span class="sbc-opt-stk leer"></span>'.repeat(miss) + '</div>';
     }
+    /** Note eines Galerie-Sets als Sticker (v6.72.0): S Gold, A Silber, B Bronze, darunter/unbekannt ein leerer Platz. */
+    function stickerNoteHtml(grade, cls, label) {
+        const g = /^[SABCD]$/.test(String(grade || '')) ? String(grade) : '?';
+        const kind = { S: 'gold', A: 'silber', B: 'bronze' }[g] || 'leer';
+        return '<span class="sbc-opt-stk note ' + kind + (cls ? ' ' + cls : '') + '" role="img" aria-label="' + (label || 'Note') + ' ' + (g === '?' ? 'unbekannt' : g) + '">' + g + '</span>';
+    }
     // [STICKER-END]
     function warnHtml(t) { return '<div class="sbc-opt-warn">⚠ ' + escapeHtml(t) + '</div>'; }
     function setFutbinResult(html) {
@@ -20574,15 +20620,17 @@ const HybridSbcEa = (() => {
             const pr = galleryProgress(x), kurs = galleryKursText(x);
             const tag = galleryRowTag(x, i);
             const sum = (x.truePerToken != null ? fmtCoins(x.total) : (x.coins > 0 ? 'mind. ' + fmtCoins(x.coins) : '')).replace(/ Coins$/, '');
-            h += '<div class="sbc-opt-fb-row sbc-opt-item' + (i === 0 ? ' best' : '') + (i >= GALLERY_SHOW_OPEN ? ' sbc-opt-fb-more' : '') + '">' +
+            h += '<div class="sbc-opt-fb-row sbc-opt-item' + (i === 0 ? ' best' : '') + (i >= GALLERY_SHOW_OPEN ? ' sbc-opt-fb-more' : '') + (x.overBudget ? ' zu-teuer' : '') + ' sbc-opt-gal-set">' +
+                 stickerNoteHtml(x.bestGrade, '', 'Beste Note') +
                  '<div class="sbc-opt-item-top">' +
                  '<button type="button" class="sbc-opt-btn ' + (i === 0 ? 'primary' : 'ghost') + ' sbc-opt-rowbtn" data-gal-idx="' + i + '" data-next="Set ansehen">' + escapeHtml(x.name) + '</button>' +
-                 (kurs ? '<span class="sbc-opt-item-num">' + escapeHtml(kurs) + '</span>' : '') + '</div>' +
+                 (kurs ? '<span class="sbc-opt-item-num">' + escapeHtml(kurs).replace(/ (\/ Token)$/, ' <small>$1</small>') + '</span>' : '') + '</div>' +
                  '<div class="sbc-opt-item-meta sbc-opt-gal-line">' +
-                 (pr ? '<span class="bar"><span class="fill" style="width:' + pr.pct + '%"></span></span><span class="v">' + escapeHtml(pr.label) + '</span>' : '') +
-                 '<span class="grow">' + (pr ? '· ' : '') + escapeHtml(x.bestGrade || '?') + ' · <b>' + x.tokens + '</b> T' + (sum ? ' · ' + sum : '') + '</span>' +
+                 '<span class="stand">' + (pr ? '<span class="bar"><span class="fill" style="width:' + pr.pct + '%"></span></span><span class="v">' + escapeHtml(pr.label.replace('/', ' von ')) + '</span>' : '') + '</span>' +
+                 '<span class="tok"><b>' + x.tokens + '</b> Tokens</span>' +
+                 '<span class="fuss"><span class="grow">' + (sum ? sum + (/^mind/.test(sum) ? '' : ' Coins') : '') + '</span>' +
                  (tag ? '<span class="sbc-opt-tag' + (tag.cls ? ' ' + tag.cls : '') + '">' + escapeHtml(tag.text) + '</span>' + (tag.tip ? tipHtml(tag.tip, tag.text) : '') : '') +
-                 '<button type="button" class="sbc-opt-btn link" data-gal-done="' + i + '" aria-label="' + escapeHtml(x.name) + ' als erledigt markieren">✓</button></div>' +
+                 '<button type="button" class="sbc-opt-btn link" data-gal-done="' + i + '" aria-label="' + escapeHtml(x.name) + ' als erledigt markieren">✓</button></span></div>' +
                  (x.personal ? '<div class="sbc-opt-fb-meta"><b>' + escapeHtml(galleryPersonalHint(x.personal)) + '</b> · Live-Prüfung vor Kauf</div>' : '') +
                  (galleryPersonalTargets(x.personal).slice(0,1).map(p => '<button type="button" class="sbc-opt-btn ghost" data-gal-upgrade-set="'+i+'" data-gal-upgrade-grade="'+p.grade+'">'+p.grade+'-Aufwertung prüfen ('+p.missing.length+' Nachkäufe)</button>').join('')) +
                  '</div>';
@@ -20788,6 +20836,12 @@ const HybridSbcEa = (() => {
         const tokensN = set.tokens != null ? set.tokens : x.tokens;
         let h = '<div class="sbc-opt-head"><span>' + escapeHtml(set.name || x.name) + '</span><span class="count">Note <b>' +
                 escapeHtml(set.bestGrade || x.bestGrade || '?') + '</b> · <b>' + tokensN + '</b> Tokens</span></div>' +
+                // v6.72.0: Aushang - was es bringt (Note, Tokens), was es kostet, und die Aufstellung als Sticker
+                '<div class="sbc-opt-gal-hero"><div class="kopf">' + stickerNoteHtml(set.bestGrade || x.bestGrade, 'gross', 'Beste Note') +
+                '<span class="bringt"><b>' + tokensN + '</b><span>Tokens</span></span>' +
+                (missing.length ? '<span class="kostet"><b>' + (sumMissing ? '~' + nC(sumMissing) : '?') + '</b><span>Coins für ' + missing.length + (missing.length === 1 ? ' Karte' : ' Karten') + '</span></span>'
+                                : '<span class="kostet"><b>✓</b><span>alles gesammelt</span></span>') + '</div>' +
+                stickerRowHtml(set.players, owned, 'galerie', ownedN + ' gesammelt, ' + missing.length + ' fehlen') + '</div>' +
                 (x.eaKind ? '<div class="sbc-opt-line"><span class="grow">Gesammelt <b>' + own.count + (set.requires ? '/' + set.requires : '') + '</b>' +
                     (own.earlier ? ' <span class="sbc-opt-muted">(' + own.inClub + ' im Verein, ' + own.earlier + ' früher)</span>' : '') + ' · Basis-Score <b>' +
                     own.score.toLocaleString('de-DE') + '</b>' + (personal ? '' : (ownGrade ? ' → mindestens Note <b>' + ownGrade.grade + '</b>' + (ownGrade.tokens ? ' (' + ownGrade.tokens + ' T)' : '') : (set.grades.length ? ' → unter Note D' : ''))) +
@@ -20844,14 +20898,15 @@ const HybridSbcEa = (() => {
         const dupNames = {}; spend.duplicates.forEach(d => { dupNames[String(d.name).toLowerCase()] = d.count; });
         set.players.forEach(function (p, i) {
             const dup = dupNames[String(p.name || '').toLowerCase()];
-            h += '<div class="sbc-opt-listline">' + (owned[i] ? '✓ ' : '') + escapeHtml(p.name) + (dup ? ' <span class="sbc-opt-warn">(' + dup + '\u00d7 im Set)</span>' : '') + ' <span class="sbc-opt-muted">(' + (p.rating || '?') + (p.version ? ', ' + escapeHtml(p.version) : '') + ')</span> ' +
+            h += '<div class="sbc-opt-listline mit-platz"><span class="sbc-opt-stk ' + (owned[i] ? stickerKind(p.rating, owned[i].raw && owned[i].raw.rareflag != null ? owned[i].raw.rareflag : owned[i].rareflag) : 'leer') + '">' + (parseInt(p.rating, 10) || '?') + '</span><span>' +
+                 (owned[i] ? '✓ ' : '') + escapeHtml(p.name) + (dup ? ' <span class="sbc-opt-warn">(' + dup + '\u00d7 im Set)</span>' : '') + ' <span class="sbc-opt-muted">(' + (p.rating || '?') + (p.version ? ', ' + escapeHtml(p.version) : '') + ')</span> ' +
                  (owned[i] ? '<span class="sbc-opt-muted">im Verein</span>' : fmtCoins(p.price)) +
-                 (p.score != null ? ' <span class="sbc-opt-muted">· Score ' + p.score.toLocaleString('de-DE') + '</span>' : '') + '</div>';
+                 (p.score != null ? ' <span class="sbc-opt-muted">· Score ' + p.score.toLocaleString('de-DE') + '</span>' : '') + '</span></div>';
         });
         h += '</details>';
         if (set.grades.length) {
             h += '<details class="sbc-opt-details-toggle"><summary>Noten und Tokens</summary>';
-            set.grades.forEach(g => { h += '<div class="sbc-opt-listline">' + g.grade + ': ab ' + (g.score != null ? g.score.toLocaleString('de-DE') : '?') + ' Score → ' + (g.tokens ? g.tokens + ' Tokens' : escapeHtml(g.reward || '–')) + '</div>'; });
+            set.grades.forEach(g => { h += '<div class="sbc-opt-listline mit-platz">' + stickerNoteHtml(g.grade) + '<span>ab ' + (g.score != null ? g.score.toLocaleString('de-DE') : '?') + ' Score → ' + (g.tokens ? g.tokens + ' Tokens' : escapeHtml(g.reward || '–')) + '</span></div>'; });
             h += '</details>';
         }
         // v6.3.7: eigene Auswahl und Nachkauf-Mischungen samt belegter Tag-Regeln.

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.76.1
+// @version      6.76.2
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.76.1';
+    const VERSION = '6.76.2';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -8226,6 +8226,9 @@
             max-height:none; border:none;
         }
         #sbc-opt-panel::-webkit-scrollbar-thumb { border-color:var(--pt-bg-base); }
+        /* v6.76.2: am Handy keine Rollleiste - die 10 px blieben neben einer Freigabe als heller Streifen stehen */
+        #sbc-opt-panel[data-size-mode="hoehe"] { scrollbar-width:none; }
+        #sbc-opt-panel[data-size-mode="hoehe"]::-webkit-scrollbar { width:0; height:0; }
         /* Handy: randloses Bottom-Sheet, zwei Rasten. !important, weil
            ensurePanelOnScreen Inline-Positionen setzt. */
         #sbc-opt-panel[data-size-mode="hoehe"] {
@@ -8330,6 +8333,8 @@
         .sbc-opt-confirm .sbc-opt-btn[data-hold].is-holding::before { transform:scaleX(1); transition:transform var(--pt-hold) linear; }
         .sbc-opt-confirm .sbc-opt-btn[data-hold].is-armed::before { transform:scaleX(1); }
         .sbc-opt-confirm .sbc-opt-btn[data-hold].is-hint { animation: pt7-wackel var(--pt-dur-slow) var(--pt-ease-out); }
+        /* v6.76.2: am Handy darf das Halten weder scrollen noch Text markieren noch das Menue des langen Drucks oeffnen */
+        .sbc-opt-btn[data-hold] { touch-action:none; user-select:none; -webkit-user-select:none; -webkit-touch-callout:none; }
         /* v6.61.3: dasselbe Halten am roten "Trotzdem alle N abgeben" der Vorlagen-Pause */
         #sbc-opt-vorlagen .sbc-opt-btn[data-hold] { position:relative; overflow:hidden; flex-direction:column; }
         #sbc-opt-vorlagen .sbc-opt-btn[data-hold]::after {
@@ -10664,15 +10669,23 @@
             const b = t && typeof t.closest === 'function' ? t.closest(yesSel) : null;
             return b && (b.closest('.sbc-opt-confirm') || b.matches(PT_VL_HOLD)) && panel.contains(b) ? b : null;
         };
-        const st = { btn: null, start: 0, end: 0, timer: null, hintAt: 0 };
+        const st = { btn: null, start: 0, end: 0, timer: null, hintAt: 0, pointer: false, firedAt: 0 };
         const clear = function (b) { if (b) b.classList.remove('is-holding', 'is-armed'); };
         const begin = function (b) {
             if (st.btn && st.btn !== b) clear(st.btn);
             st.btn = b; st.start = Date.now(); st.end = 0;
             b.classList.remove('is-armed'); b.classList.add('is-holding');
             clearTimeout(st.timer);
-            st.timer = setTimeout(function () { if (st.btn === b && !st.end) { b.classList.remove('is-holding'); b.classList.add('is-armed'); } }, PT_HOLD_MS);
+            st.timer = setTimeout(function () { if (st.btn === b && !st.end) { b.classList.remove('is-holding'); b.classList.add('is-armed'); if (st.pointer) fire(b); } }, PT_HOLD_MS + 20);
         };
+        // v6.76.2 (Rasmus 27.12.: "funktioniert am Handy leider nicht"): Android macht aus dem Halten nach ~0,5 s einen
+        // langen Druck und schickt danach KEINEN Klick mehr. Deshalb loest der volle Knopf selbst aus - derselbe Klick,
+        // durch dasselbe Tor (begin/end stehen noch). Ein echter Klick danach faellt am Tor durch: nie doppelt.
+        const fire = function (b) {
+            st.firedAt = Date.now();
+            if (b.isConnected && !b.disabled) b.click();
+        };
+        const abort = function () { if (st.btn) { clear(st.btn); st.btn = null; } clearTimeout(st.timer); };
         const release = function () {
             if (!st.btn || st.end) return;
             st.end = Date.now();
@@ -10681,14 +10694,26 @@
         };
         panel.addEventListener('pointerdown', function (ev) {
             const b = yesOf(ev.target);
-            if (b && b.hasAttribute('data-hold')) begin(b);
+            st.firedAt = 0;
+            if (b && b.hasAttribute('data-hold')) { st.pointer = true; begin(b); }
         }, true);
         panel.addEventListener('pointerup', release, true);
-        panel.addEventListener('pointercancel', function () { if (st.btn) { clear(st.btn); st.btn = null; } clearTimeout(st.timer); }, true);
+        panel.addEventListener('pointercancel', abort, true);
+        // Vom Knopf weggezogen = Abbruch (etwas Spiel fuer den Daumen)
+        document.addEventListener('pointermove', function (ev) {
+            if (!st.btn || !st.pointer || st.end) return;
+            const r = st.btn.getBoundingClientRect();
+            if (ev.clientX < r.left - 16 || ev.clientX > r.right + 16 || ev.clientY < r.top - 16 || ev.clientY > r.bottom + 16) abort();
+        }, true);
+        // Langer Druck: kein Kontextmenue, keine Textauswahl - beides braeche das Halten ab
+        panel.addEventListener('contextmenu', function (ev) {
+            const b = yesOf(ev.target);
+            if (b && b.hasAttribute('data-hold')) ev.preventDefault();
+        }, true);
         panel.addEventListener('keydown', function (ev) {
             if (ev.repeat || (ev.key !== 'Enter' && ev.key !== ' ')) return;
             const b = yesOf(ev.target);
-            if (b && b.hasAttribute('data-hold')) begin(b);
+            if (b && b.hasAttribute('data-hold')) { st.pointer = false; begin(b); }
         }, true);
         panel.addEventListener('keyup', function (ev) { if (ev.key === ' ') release(); if (ev.key === 'Enter' && st.btn) { clear(st.btn); st.btn = null; } }, true);
         panel.addEventListener('click', function (ev) {
@@ -10705,7 +10730,7 @@
             }
             ev.preventDefault();
             ev.stopImmediatePropagation();
-            if (r === 'halten' && Date.now() - st.hintAt > 1200) {
+            if (r === 'halten' && !st.firedAt && Date.now() - st.hintAt > 1200) {
                 st.hintAt = Date.now();
                 b.classList.remove('is-hint');
                 void b.offsetWidth;

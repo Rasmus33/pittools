@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.69.0
+// @version      6.70.0
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.69.0';
+    const VERSION = '6.70.0';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -6700,6 +6700,7 @@
             --pt-type-body: var(--pt-text-md);
             --pt-type-title: var(--pt-text-lg);
             --pt-type-num: var(--pt-text-2xl);
+            --pt-type-sum: var(--pt-text-3xl);          /* v6.70.0: die eine Summe, um die es geht */
             --pt-type-hero: var(--pt-text-4xl);         /* v6.69.0: Schlagzeile der Ansicht */
             --pt-gutter: var(--pt-space-4);
             --pt-inset: var(--pt-space-3);
@@ -6798,6 +6799,10 @@
             --pt-card-edge: var(--pt-karte-rand);
             --pt-card-ink: var(--pt-karte-tinte);
             --pt-card-gold: linear-gradient(118deg, #FBCD3C 0 46%, #F3BA1F 46.5% 72%, #FBCD3C 72.5%);
+            --pt-card-silver: linear-gradient(118deg, #DCE3E6 0 46%, #C3CDD2 46.5% 72%, #DCE3E6 72.5%);
+            --pt-card-bronze: linear-gradient(118deg, #EFA57E 0 46%, #E08F66 46.5% 72%, #EFA57E 72.5%);
+            --pt-card-black: linear-gradient(118deg, #17181C 0 46%, #2B2D34 46.5% 72%, #17181C 72.5%);
+            --pt-card-black-ink: var(--pt-gold);
             --pt-perf: radial-gradient(circle at 8px 0, #020E0A 4.5px, transparent 5px);
             --pt-arrow: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23F2F7EE'/%3E%3C/svg%3E");
 
@@ -8645,6 +8650,48 @@
         #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"].is-picked, #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-result > details[role="radio"].is-picked { padding:var(--pt-space-3) var(--pt-space-2-5); }
         #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"]::before, #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-result > details[role="radio"]::before { content:none; }
         #sbc-opt-panel[data-act7] .sbc-opt-fb-row:not(.is-picked) .sbc-opt-fb-price, #sbc-opt-panel[data-act7] #sbc-opt-gallery-result .sbc-opt-fb-row:not(.is-picked) .sbc-opt-rowbtn { color:var(--pt-fg-default); }
+        /* Karten-Sticker (v6.70.0): eigene Karten kleben, fehlende sind leere Plaetze */
+        .sbc-opt-stickers { display:flex; gap:2px; min-width:0; }
+        .sbc-opt-stk {
+            flex:1 1 0; min-width:0; max-width:18px; aspect-ratio:18 / 24; box-sizing:border-box; display:grid; place-items:center;
+            border:1px solid var(--pt-card-edge); border-radius:var(--pt-radius-xs); background:var(--pt-card-gold); color:var(--pt-card-ink);
+            font-family:var(--pt-font-display); font-weight:var(--pt-weight-bold); font-size:var(--pt-type-meta); line-height:1; letter-spacing:-.03em;
+            box-shadow:0 1px 3px var(--pt-bg-scrim);
+        }
+        .sbc-opt-stk.silber { background:var(--pt-card-silver); }
+        .sbc-opt-stk.bronze { background:var(--pt-card-bronze); }
+        .sbc-opt-stk.schwarz { background:var(--pt-card-black); color:var(--pt-card-black-ink); }
+        .sbc-opt-stk.leer { background:transparent; color:inherit; border:1px dashed var(--pt-fg-muted); box-shadow:none; }
+        .sbc-opt-stickers.gross { gap:3px; margin:var(--pt-space-3) 0 var(--pt-space-2); }
+        .sbc-opt-stickers.gross .sbc-opt-stk { max-width:44px; aspect-ratio:29 / 40; border-width:2px; font-size:var(--pt-type-title); }
+        .sbc-opt-stickers.gross .sbc-opt-stk.leer { border-width:1px; }
+        .sbc-opt-nb { white-space:nowrap; }
+        .sbc-opt-listline.mit-platz { display:flex; align-items:center; gap:var(--pt-space-2-5); }
+        .sbc-opt-listline.mit-platz > .sbc-opt-stk { flex:0 0 24px; max-width:24px; font-size:var(--pt-type-label); }
+        #sbc-opt-panel[data-act7] #sbc-opt-futbin-result.show { margin-top:0; padding-top:0; }
+        /* Loesungen: schmale Zeile (Preis | Karten); die gewaehlte klappt gross auf */
+        .sbc-opt-fb-src { display:none; }
+        #sbc-opt-panel[data-act7] #sbc-opt-futbin-result .sbc-opt-fb-row[role="radio"] {
+            display:grid; grid-template-columns:minmax(0, 1fr) min(216px, 66%); align-items:center; gap:0 var(--pt-space-3); min-height:var(--pt-row-h);
+        }
+        #sbc-opt-futbin-result .sbc-opt-fb-row[role="radio"] > .sbc-opt-stickers { grid-area:1 / 2 / span 2; justify-content:flex-end; }
+        #sbc-opt-futbin-result .sbc-opt-fb-row[role="radio"] > .sbc-opt-fb-src { display:block; color:var(--pt-fg-secondary); font-size:var(--pt-type-meta); line-height:1.35; }
+        #sbc-opt-futbin-result .sbc-opt-fb-row[role="radio"]:not(.is-picked) > :where(.sbc-opt-item-meta, .sbc-opt-fb-meta) { display:none; }
+        #sbc-opt-futbin-result .sbc-opt-fb-row[role="radio"]:not(.is-picked) .sbc-opt-fb-price small { display:none; }
+        #sbc-opt-futbin-result .sbc-opt-fb-row[role="radio"] > .sbc-opt-warn { grid-column:1 / -1; }
+        #sbc-opt-futbin-result .sbc-opt-fb-price small { font-family:var(--pt-font-sans); font-weight:var(--pt-weight-medium); font-size:var(--pt-type-label); letter-spacing:0; }
+        #sbc-opt-panel[data-act7] #sbc-opt-futbin-result .sbc-opt-fb-row.is-picked { grid-template-columns:auto minmax(0, 1fr); align-items:end; }
+        #sbc-opt-futbin-result .sbc-opt-fb-row.is-picked .sbc-opt-fb-price { font-size:var(--pt-type-sum); white-space:nowrap; line-height:.95; letter-spacing:-.02em; }
+        #sbc-opt-futbin-result .sbc-opt-fb-row.is-picked > .sbc-opt-item-meta { grid-area:1 / 2; display:flex; flex-direction:column-reverse; align-items:flex-end; gap:0; margin:0; text-align:right; }
+        #sbc-opt-futbin-result .sbc-opt-fb-row.is-picked > .sbc-opt-item-meta > .grow { flex:none; max-width:100%; white-space:normal; line-height:1.35; }
+        #sbc-opt-futbin-result .sbc-opt-fb-row.is-picked > .sbc-opt-stickers { grid-area:2 / 1 / auto / -1; justify-content:flex-start; gap:3px; margin:var(--pt-space-3) 0 var(--pt-space-1-5); }
+        #sbc-opt-futbin-result .sbc-opt-fb-row.is-picked > .sbc-opt-fb-meta { grid-column:1 / -1; }
+        #sbc-opt-futbin-result .sbc-opt-fb-row.is-picked > .sbc-opt-fb-src { display:none; }
+        #sbc-opt-futbin-result .sbc-opt-fb-row.is-picked .sbc-opt-stk { max-width:44px; aspect-ratio:29 / 40; border-width:2px; font-size:var(--pt-type-title); }
+        #sbc-opt-futbin-result .sbc-opt-fb-row.is-picked .sbc-opt-stk.leer { border-width:1px; }
+        #sbc-opt-futbin-result .sbc-opt-fb-row.is-picked .sbc-opt-stk:not(.leer), .sbc-opt-stickers.gross .sbc-opt-stk:not(.leer) {
+            animation: pt-kleben .24s cubic-bezier(.2, .9, .3, 1) backwards; animation-delay:calc(var(--i, 0) * 22ms);
+        }
         /* Auswahl-Zeilen (Start, Packs) sind Listenzeilen, keine Kaesten */
         .sbc-opt-btn.ghost.sbc-opt-row7 { margin:0; padding:0; box-shadow:none; border-bottom:1px solid var(--pt-border-default); font-size:var(--pt-type-body); }
         .sbc-opt-btn.ghost.sbc-opt-row7.is-picked { padding:0 var(--pt-space-2-5); box-shadow:none; }
@@ -8697,6 +8744,7 @@
         #sbc-opt-fab img { position:relative; }
         #sbc-opt-fab-word:not(:empty) { position:relative; padding:0 var(--pt-space-2) 0 var(--pt-space-1); }
         #sbc-opt-fab-n:not(:empty) { font-family:var(--pt-font-sans); font-style:normal; }
+        @keyframes pt-kleben { from { opacity:0; transform:translateY(-10px) rotate(7deg) scale(1.25); } to { opacity:1; transform:none; } }
         @keyframes pt-druck { from { clip-path:inset(0 100% 0 0); } to { clip-path:inset(0 0 0 0); } }
         @keyframes pt7-leiste { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
         @keyframes pt7-fuss { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:none; } }
@@ -8708,6 +8756,7 @@
             :root { --pt-dur-fast: 0ms; --pt-dur-base: 0ms; --pt-dur-slow: 0ms; }
             #sbc-opt-panel.open { animation: none; }
             #sbc-opt-ctx-title { animation: none; }
+            #sbc-opt-panel #sbc-opt-futbin-result .sbc-opt-stk:not(.leer) { animation: none; }
             :root #sbc-opt-panel[data-size-mode].open { animation: none; }
             :root #sbc-opt-fab:active, :root #sbc-opt-size::before { transform: none; transition: none; }
             #sbc-opt-fab, .sbc-opt-btn, .sbc-opt-chip, .sbc-opt-queuerow,
@@ -16597,6 +16646,34 @@ const HybridSbcEa = (() => {
         if (n == null || isNaN(n)) return '–';
         return String(Math.round(n)).replace(/\B(?=(\d{3})+(?!\d))/g, '.') + ' Coins';
     }
+    // [STICKER-BEGIN]
+    // v6.70.0: Karten als Sticker. Reine Anzeige, liest nur Rating und rareflag.
+    /** Farbe des Stickers: normale Karten Gold/Silber/Bronze, alles Besondere (TOTW, Specials) schwarz. */
+    function stickerKind(rating, rareflag) {
+        const rf = parseInt(rareflag, 10);
+        if (!isNormalCard(rf)) return 'schwarz';
+        return rating >= 75 || !(rating > 0) ? 'gold' : rating >= 65 ? 'silber' : 'bronze';
+    }
+    /**
+     * Reihe eines Kaders: eigene Karten (nach Rating) kleben, jede fehlende ist
+     * ein leerer Platz. owned = Pool-Karte oder null je Spieler (matchOwned).
+     */
+    function stickerRowHtml(players, owned, cls) {
+        const list = players || [], have = [];
+        list.forEach(function (pl, i) {
+            const c = owned && owned[i];
+            if (!c) return;
+            const r = parseInt(c.rating, 10) || parseInt(pl && pl.rating, 10) || 0;
+            have.push({ r: r, kind: stickerKind(r, c.raw && c.raw.rareflag) });
+        });
+        if (!list.length) return '';
+        have.sort(function (a, b) { return b.r - a.r; });
+        const miss = list.length - have.length;
+        return '<div class="sbc-opt-stickers' + (cls ? ' ' + cls : '') + '" role="img" aria-label="' + have.length + ' eigene, ' + miss + ' kaufen">' +
+            have.map(function (x, i) { return '<span class="sbc-opt-stk ' + x.kind + '" style="--i:' + i + '">' + (x.r || '') + '</span>'; }).join('') +
+            '<span class="sbc-opt-stk leer"></span>'.repeat(miss) + '</div>';
+    }
+    // [STICKER-END]
     function warnHtml(t) { return '<div class="sbc-opt-warn">⚠ ' + escapeHtml(t) + '</div>'; }
     function setFutbinResult(html) {
         if (!ui.futbinResult) return;
@@ -19417,10 +19494,13 @@ const HybridSbcEa = (() => {
                       : live ? '<span class="sbc-opt-tag ok">live geprüft</span>'
                       : c.livePruned ? '<span class="sbc-opt-tag">teurer als Empfehlung</span>' : '';
             h += '<div class="sbc-opt-fb-row sbc-opt-item' + (i === 0 ? ' best' : '') + (i >= FUTBIN_SHOW_OPEN ? ' sbc-opt-fb-more' : '') + '">' +
-                 '<div class="sbc-opt-item-top"><span class="sbc-opt-item-title sbc-opt-fb-price">' + fmtCoins(cost) + '</span>' +
+                 '<div class="sbc-opt-item-top"><span class="sbc-opt-item-title sbc-opt-fb-price">' + fmtCoins(cost).replace(/ Coins$/, '<small> Coins</small>') + '</span>' +
                  '<button type="button" class="sbc-opt-btn ' + (i === 0 ? 'primary' : 'ghost') + ' sbc-opt-itembtn" data-fb-idx="' + i + '">Einfügen</button></div>' +
+                 stickerRowHtml(c.squad.players, c.owned) +
+                 '<div class="sbc-opt-fb-src">' + (i === 0 ? 'Empfehlung · ' : '') + (c.livePruned && !live ? 'teurer als Empfehlung' : i === 0 && live ? 'live' : srcTxt) +
+                 (live && c.liveUnknown ? ' · ' + c.liveUnknown + ' ohne Angebot' : '') + '</div>' +
                  '<div class="sbc-opt-item-meta"><span class="grow">eigene <b>' + c.eval.ownedCount + '</b> · kaufen <b>' + c.eval.missing + '</b>' +
-                 (c.squad.formation ? ' · ' + escapeHtml(String(c.squad.formation)) : '') + (i === 0 ? ' · ' + (live ? 'live' : srcTxt) : (!live && !c.livePruned) ? ' · ' + srcTxt : '') +
+                 (c.squad.formation ? ' · <span class="sbc-opt-nb">' + escapeHtml(String(c.squad.formation)) + '</span>' : '') + (i === 0 ? ' · ' + (live ? 'live' : srcTxt) : (!live && !c.livePruned) ? ' · ' + srcTxt : '') +
                  (live && c.liveUnknown ? ' · ' + c.liveUnknown + ' ohne Angebot' : '') + '</span>' + tag + '</div>' +
                  '<div class="sbc-opt-fb-meta">' + (i + 1) + '. ' + (c.row.source === 'futgg' ? 'FUT.GG' : (c.row.ai ? 'FUTBIN AI' : 'Futbin Community')) +
                  ' #' + escapeHtml(String(c.row.squadId)) + (c.row.source === 'futgg' ? ' · günstigste Lösung ' : ' · Platz ' + (c.listRank + 1) + ' · Liste ') + fmtCoins(c.listPrice) + '</div>' +
@@ -19448,6 +19528,7 @@ const HybridSbcEa = (() => {
             const res = await insertFutbinSolution(c.squad, c.owned);
             let h = '<div class="sbc-opt-head"><span>Eingetragen: ' + res.placed + ' Spieler</span><span class="count">' + res.ownedPlaced + ' eigene · ' +
                     res.conceptPlaced + ' Konzept</span></div>' +
+                    stickerRowHtml(c.squad.players, c.owned, 'gross') +
                     '<div class="sbc-opt-line"><span class="grow">Positionen: ' + res.onPref + ' auf Hauptposition' + (res.onAlt ? ', ' + res.onAlt + ' auf Nebenposition (zählt für die Chemie voll)' : '') + '</span></div>';
             if (res.fallbackPlaced) {
                 h += warnHtml(res.fallbackPlaced + ' Spieler steh' + (res.fallbackPlaced === 1 ? 't' : 'en') +
@@ -19472,9 +19553,9 @@ const HybridSbcEa = (() => {
                 const src = pl.liveBin != null
                     ? 'Markt: ' + (pl.liveDist && pl.liveDist.length ? fmtDist(pl.liveDist) : '2. Angebot von ' + (pl.liveOffers != null ? pl.liveOffers : '?'))
                     : (c.row.source === 'futgg' ? 'FUT.GG, kein Live-Angebot gesehen' : 'futbin' + (pl.liveOffers === 0 ? ', kein Angebot gesehen' : ''));
-                list += '<div class="sbc-opt-listline">' + escapeHtml(pl.name || ('#' + pl.resourceId)) + ' <span class="sbc-opt-muted">(' + (pl.rating || '?') + ', ' +
-                        escapeHtml(pl.cardPosition || pl.slotPosition || '?') + ')</span> ' + fmtCoins(price) +
-                        ' <span class="sbc-opt-muted">(' + escapeHtml(src) + ')</span></div>';
+                list += '<div class="sbc-opt-listline mit-platz"><span class="sbc-opt-stk leer">' + (parseInt(pl.rating, 10) || '?') + '</span><span>' +
+                        escapeHtml(pl.name || ('#' + pl.resourceId)) + ' <span class="sbc-opt-muted">' + escapeHtml(pl.cardPosition || pl.slotPosition || '?') + '</span> <b>' + fmtCoins(price) +
+                        '</b> <span class="sbc-opt-muted">(' + escapeHtml(src) + ')</span></span></div>';
             });
             const plan = buildBuyPlan(c, futbinLast.platform);
             if (plan.length) {

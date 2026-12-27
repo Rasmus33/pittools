@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.72.0
+// @version      6.73.0
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.72.0';
+    const VERSION = '6.73.0';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -6830,7 +6830,7 @@
             --pt-card-black: linear-gradient(180deg, rgb(255 255 255 / .12), rgb(255 255 255 / 0) 45%), linear-gradient(118deg, #17181C 0 46%, #2B2D34 46.5% 72%, #17181C 72.5%);
             --pt-card-black-ink: var(--pt-gold);
             --pt-card-press: rgb(0 0 0 / .18);
-            --pt-perf: radial-gradient(circle at 8px 0, #020E0A 4.5px, transparent 5px);
+            --pt-perf: radial-gradient(circle at 8px 6px, #020E0A 4.5px, transparent 5px);
             --pt-arrow: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23F2F7EE'/%3E%3C/svg%3E");
 
             /* ---------- 3 · SKALEN ---------- */
@@ -6940,7 +6940,7 @@
             --pt-drop-down: 0 12px 18px -14px rgb(6 40 28 / .55);
             --pt-drop-up: 0 -14px 24px -14px rgb(6 40 28 / .5), inset 0 1px 0 rgb(255 255 255 / .9);
             --pt-glow-tab: 0 0 0 0 rgb(0 0 0 / 0);
-            --pt-perf: radial-gradient(circle at 8px 0, #53625A 4.5px, transparent 5px);
+            --pt-perf: radial-gradient(circle at 8px 6px, #53625A 4.5px, transparent 5px);
             --pt-arrow: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%2306281C'/%3E%3C/svg%3E");
         }
         /* ------------------------------------------------------------------
@@ -8806,7 +8806,7 @@
         /* Freigabe: Abriss-Coupon */
         .sbc-opt-confirm { border-color:var(--pt-border-strong); }
         .sbc-opt-confirm-title { font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-num); line-height:1.05; }
-        #sbc-opt-foot > .sbc-opt-confirm { padding-top:var(--pt-space-5); border-width:0; background:var(--pt-perf) 0 0 / 16px 6px repeat-x, var(--pt-bg-raised); }
+        #sbc-opt-foot > .sbc-opt-confirm { padding-top:var(--pt-space-5); border-width:0; background:var(--pt-perf) 0 -6px / 16px 14px repeat-x, var(--pt-bg-raised); }
         .sbc-opt-confirm-facts > div { align-items:baseline; border-bottom:1px solid var(--pt-border-subtle); padding:var(--pt-space-1-5) 0; }
         .sbc-opt-confirm-facts > div:first-child { border-bottom:3px solid var(--pt-border-strong); }
         .sbc-opt-confirm-facts b { font-weight:var(--pt-weight-bold); font-size:var(--pt-type-title); }
@@ -8942,6 +8942,27 @@
         .sbc-opt-net { border:none; border-radius:var(--pt-radius-md); box-shadow:var(--pt-edge); padding:var(--pt-space-3); }
         .sbc-opt-net-label { letter-spacing:0; text-transform:none; font-size:var(--pt-type-label); }
         .sbc-opt-net-value { font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-sum); line-height:1; }
+        /* Freigabe (v6.73.0): der Betrag gross wie auf einem Beleg, Karten als Zeilen, Knoepfe immer sichtbar */
+        #sbc-opt-foot > .sbc-opt-confirm { border-radius:0; padding-bottom:0; max-height:80vh; background:var(--pt-perf) 0 -6px / 16px 14px repeat-x, var(--pt-fill-bar); }
+        /* nie hoeher als das Blatt, sonst rutschen Ja und Abbrechen unten hinaus; ein kleines Blatt geht dafuer auf "halb" */
+        #sbc-opt-panel[data-size-mode="hoehe"][data-h="mini"]:has(> #sbc-opt-foot > .sbc-opt-confirm:not([hidden])) { height:var(--pt-sheet-half); }
+        #sbc-opt-panel[data-size-mode="hoehe"]:is([data-h="halb"], [data-h="mini"]) > #sbc-opt-foot > .sbc-opt-confirm { max-height:calc(var(--pt-sheet-half) - var(--pt-space-6)); }
+        #sbc-opt-foot > .sbc-opt-confirm > .sbc-opt-confirm-actions { position:sticky; bottom:0; z-index:1; margin:var(--pt-space-2) calc(-1 * var(--pt-gutter)) 0; padding:var(--pt-space-2) var(--pt-gutter) var(--pt-stack); background:var(--pt-bg-bar); }
+        .sbc-opt-confirm-title { margin-bottom:var(--pt-space-2-5); }
+        .sbc-opt-confirm-title:has(+ .sbc-opt-confirm-facts > .betrag), .sbc-opt-confirm-title:has(+ * > .sbc-opt-confirm-facts > .betrag) { font-size:var(--pt-type-title); }
+        .sbc-opt-confirm-facts > .betrag { display:flex; flex-direction:column-reverse; align-items:flex-start; gap:var(--pt-space-1); padding:0 0 var(--pt-space-2-5); }
+        .sbc-opt-confirm-facts > .betrag:first-child b { font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-ovr); line-height:.85; letter-spacing:-.03em; animation:pt-druck .34s var(--pt-ease-out) backwards; }
+        .sbc-opt-confirm-facts > .betrag small { font-size:var(--pt-type-num); letter-spacing:0; }
+        .sbc-opt-confirm.danger .sbc-opt-confirm-facts > .betrag:first-child b { color:var(--pt-danger-fg); }
+        .sbc-opt-confirm-facts > div:last-child:not(.betrag) { border-bottom:none; }
+        .sbc-opt-confirm-rows { margin:var(--pt-space-2) 0; }
+        .sbc-opt-confirm-rows > div { display:flex; align-items:center; gap:var(--pt-space-2-5); padding:var(--pt-space-1) 0; border-top:1px solid var(--pt-border-subtle); }
+        .sbc-opt-confirm-rows > .kopf { justify-content:space-between; border-top:none; font-size:var(--pt-type-meta); color:var(--pt-fg-muted); }
+        .sbc-opt-confirm-rows > div > .sbc-opt-stk { flex:0 0 26px; max-width:26px; font-size:var(--pt-type-body); }
+        .sbc-opt-confirm-rows .n { flex:1 1 auto; min-width:0; color:var(--pt-fg-default); font-size:var(--pt-type-body); line-height:1.25; }
+        .sbc-opt-confirm-rows small { font-size:var(--pt-type-meta); color:var(--pt-fg-muted); }
+        .sbc-opt-confirm-rows small.warn { color:var(--pt-warning-fg); }
+        .sbc-opt-confirm-rows b { font-family:var(--pt-font-display); font-weight:var(--pt-weight-bold); font-size:var(--pt-type-title); color:var(--pt-fg-default); }
         /* Karten: Glanz, Schatten, heben sich unter der Maus */
         .sbc-opt-stk:not(.leer) { box-shadow:var(--pt-lift-card); }
         .sbc-opt-stk.leer, .sbc-opt-karten-sum { background:var(--pt-bg-well); }
@@ -8974,7 +8995,7 @@
             #sbc-opt-panel.open { animation: none; }
             #sbc-opt-ctx-title { animation: none; }
             #sbc-opt-panel #sbc-opt-futbin-result .sbc-opt-stk:not(.leer) { animation: none; }
-            .sbc-opt-karten > .sbc-opt-batch-card, .sbc-opt-stickers.galerie > .sbc-opt-stk:not(.leer) { animation: none; }
+            .sbc-opt-confirm-facts > .betrag:first-child b, .sbc-opt-karten > .sbc-opt-batch-card, .sbc-opt-stickers.galerie > .sbc-opt-stk:not(.leer) { animation: none; }
             .sbc-opt-tab-btn.on::after, .sbc-opt-chip.on, .sbc-opt-chip.on:hover, #sbc-opt-act:not(.is-blocked):not(:disabled)::before,
             #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"] { animation: none; }
             .sbc-opt-karten > .sbc-opt-batch-card:hover { transform: none; }
@@ -9261,6 +9282,17 @@
     // Fliesstext, "Details (N)" zugeklappt, Abbrechen : Ja = 1 : 1,4.
     // confirmBoxHtml ist rein (testbar); askConfirm haengt den Kasten in ein
     // Element und liefert ein Promise (true nur beim Tipp auf "Ja").
+    /** Kennzahlzeilen; ein Betrag ("11.350 Coins", "33 Karten") in der ERSTEN Zeile steht gross (v6.73.0). */
+    function confirmFactsHtml(facts) {
+        const esc = function (x) { return String(x == null ? '' : x).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;').replace(/'/g, '&#39;'); };
+        const list = (facts || []).filter(function (f) { return f && f[1] != null && f[1] !== ''; });
+        if (!list.length) return '';
+        return '<div class="sbc-opt-confirm-facts">' + list.map(function (f, i) {
+            const m = i === 0 ? /^([~+\u2212-]?[\d.]+) (Coins|Karten?)$/.exec(String(f[1])) : null;
+            return m ? '<div class="betrag"><span>' + esc(f[0]) + '</span><b>' + esc(m[1]) + ' <small>' + m[2] + '</small></b></div>'
+                     : '<div><span>' + esc(f[0]) + '</span><b>' + esc(f[1]) + '</b></div>';
+        }).join('') + '</div>';
+    }
     function confirmBoxHtml(spec) {
         const esc = function (x) {
             return String(x == null ? '' : x).replace(/[&<>"']/g, function (c) {
@@ -9271,15 +9303,23 @@
         const attrs = function (o) {
             return Object.keys(o || {}).map(function (k) { return ' ' + k + '="' + esc(o[k]) + '"'; }).join('');
         };
-        const facts = (spec.facts || []).filter(function (f) { return f && f[1] != null && f[1] !== ''; });
+        // v6.73.0: Kartenzeilen { r, name, coins, note, warn, kind } - bis sechs alle, sonst die fuenf teuersten; dann
+        // stehen alle Angaben weiter unter "Details". exact = die Details sagen mehr als die Zeilen (bleiben immer).
+        const rows = (spec.rows || []).filter(function (r) { return r && r.name; });
+        const top = rows.slice().sort(function (a, b) { return (b.coins || 0) - (a.coins || 0); }).slice(0, rows.length > 6 ? 5 : 6);
+        const allShown = rows.length > 0 && top.length === rows.length;
+        const nr = function (v) { return Number(v).toLocaleString('de-DE'); };
         const warns = (spec.warns || []).filter(Boolean);
-        const det = spec.details && spec.details.lines && spec.details.lines.length ? spec.details : null;
+        const det = spec.details && spec.details.lines && spec.details.lines.length && (!allShown || spec.exact) ? spec.details : null;
         const yes = spec.yes || {}, no = spec.no || {};
         return '<div class="sbc-opt-confirm-title">' + esc(spec.title || 'Fortfahren?') + '</div>' +
-            (facts.length ? '<div class="sbc-opt-confirm-facts">' + facts.map(function (f) {
-                return '<div><span>' + esc(f[0]) + '</span><b>' + esc(f[1]) + '</b></div>';
-            }).join('') + '</div>' : '') +
+            confirmFactsHtml(spec.facts) +
             warns.map(function (w) { return '<div class="sbc-opt-confirm-warn">⚠ ' + esc(w) + '</div>'; }).join('') +
+            (rows.length ? '<div class="sbc-opt-confirm-rows"><div class="kopf"><span>' + (allShown ? 'Karten' : 'Die ' + top.length + ' teuersten von ' + rows.length) + '</span><span>' + esc(spec.rowsHead || 'höchstens') + '</span></div>' +
+                top.map(function (r) {
+                    return '<div><span class="sbc-opt-stk ' + (/^(gold|silber|bronze|schwarz)$/.test(r.kind || '') ? r.kind : 'leer') + '">' + (parseInt(r.r, 10) || '?') + '</span><span class="n">' + esc(r.name) +
+                        (r.note ? ' <small>' + esc(r.note) + '</small>' : '') + (r.warn ? ' <small class="warn">' + esc(r.warn) + '</small>' : '') + '</span><b>' + (r.coins > 0 ? nr(r.coins) : '?') + '</b></div>';
+                }).join('') + '</div>' : '') +
             (spec.text ? '<div class="sbc-opt-confirm-body">' + esc(spec.text) + '</div>' : '') +
             (det ? '<details class="sbc-opt-details-toggle sbc-opt-confirm-details"><summary>' + esc(det.label || 'Details') +
                 ' (' + det.lines.length + ')</summary><div class="sbc-opt-confirm-body">' +
@@ -11965,6 +12005,7 @@
                          Zusammenfassung, dann Abbrechen / Ja (showBatchConfirm). -->
                     <div class="sbc-opt-confirm danger" id="sbc-opt-batch-confirm" hidden>
                         <div class="sbc-opt-confirm-title" id="sbc-opt-batch-confirm-title"></div>
+                        <div id="sbc-opt-batch-confirm-facts"></div>
                         <div class="sbc-opt-confirm-body" id="sbc-opt-batch-confirm-body"></div>
                         <div class="sbc-opt-confirm-actions">
                             <button type="button" class="sbc-opt-btn ghost" id="sbc-opt-batch-confirm-no">Abbrechen</button>
@@ -17316,10 +17357,15 @@ const HybridSbcEa = (() => {
             const total = plan.reduce((s,p) => s+p.maxPrice,0);
             const question = plan.length+' Karten für die offene SBC kaufen?\n\n'+plan.map(p => p.name+': bis '+p.maxPrice+' Coins').join('\n')+
                 '\n\nZusammen höchstens '+total+' Coins (Budget '+last.budget+'). Obergrenzen werden bei Preisänderungen nicht erhöht. Ein Kauf alle 3–6 Sekunden. Die SBC selbst abgeben.';
+            // v6.73.0: Betrag gross, Karten als Zeilen - dieselben Angaben wie im Text (question)
+            const specH = Object.assign(confirmSpecFromText(question), {
+                facts: [['Höchstens', total.toLocaleString('de-DE')+' Coins'], ['Budget', last.budget.toLocaleString('de-DE')+' Coins']],
+                rows: plan.map(p => ({ r: p.rating, name: p.name, coins: p.maxPrice })), details: { label: 'Karten', lines: plan.map(p => p.name+': bis '+p.maxPrice+' Coins') },
+                text: 'Obergrenzen werden bei Preisänderungen nicht erhöht. Ein Kauf alle 3–6 Sekunden. Die SBC selbst abgeben.', yes: { label: 'Ja, kaufen' }, timeoutMs: 3 * 60 * 1000 });
             // v6.52.1: Freigabe im Panel. futbinBusy steht waehrend der Frage; danach wird die Lage neu geprueft.
             futbinBusy = true;
             let okH = false;
-            try { okH = await uiConfirm(ui.hybridClubResult, Object.assign(confirmSpecFromText(question), { yes: { label: 'Ja, kaufen' }, timeoutMs: 3 * 60 * 1000 })); }
+            try { okH = await uiConfirm(ui.hybridClubResult, specH); }
             finally { futbinBusy = false; }
             if (!okH) return;
             hybridActionRunning(last);
@@ -18959,7 +19005,7 @@ const HybridSbcEa = (() => {
         if (p.why) { toast(p.why, 'error'); return; }
         bidRoundPending = Object.assign({ stamp: Date.now() + ':' + Math.random(), at: Date.now() }, p);
         bidBox(confirmBoxHtml({
-            title: 'Gebots-Runde starten?', text: bidRoundConfirmText(p), danger: true,
+            title: 'Gebots-Runde starten?', facts: [['Höchstens zusammen', fmtCoins(p.n * p.cap)], ['Gebote', 'bis zu ' + p.n], ['Je Gebot', 'höchstens ' + fmtCoins(p.cap)]], text: bidRoundConfirmText(p), danger: true,
             yes: { label: 'Ja, Runde starten', attrs: { 'data-bid-act': 'round-yes', 'data-stamp': bidRoundPending.stamp } },
             no: { label: 'Abbrechen', attrs: { 'data-bid-act': 'no' } }
         }));
@@ -19944,6 +19990,7 @@ const HybridSbcEa = (() => {
                 title: plan.length + (plan.length === 1 ? ' Spieler kaufen?' : ' Spieler nach und nach kaufen?'),
                 facts: [['Höchstens', fmtCoins(total)], coins != null ? ['Kontostand', fmtCoins(coins)] : null].filter(Boolean),
                 warns: [jump, noLive ? noLive + (noLive === 1 ? ' Preis stammt' : ' Preise stammen') + ' von futbin – der Markt zeigt gerade kein Angebot' : null].filter(Boolean),
+                rows: plan.map(p => ({ r: p.rating, name: p.name, coins: p.maxPrice, warn: p.source === 'futbin' ? 'futbin-Preis, kein Angebot am Markt' : '' })),
                 details: { label: 'Spieler', lines: lines.split('\n') },
                 text: 'Ein Kauf alle 3–6 s, Abbruch bei Fehlern. ' + BUY_REPLAN_NOTE,
                 yes: { label: 'Ja, kaufen' }, timeoutMs: 3 * 60 * 1000 }, sameCtx);
@@ -20767,7 +20814,11 @@ const HybridSbcEa = (() => {
                     '\n\n'+prepared.assessment.score+' berechnete Punkte / Ziel '+target.threshold+'. Zusammen höchstens '+fmtCoins(prepared.total)+
                     '. Preise werden nicht automatisch erhöht. Langsamer Kauf, danach die Auswahl im Spiel bewerten.';
                 // v6.52.0: Freigabe im Panel. galleryBusy steht (seit Funktionsbeginn), running() prueft danach die Lage.
-                const okBuy = await uiConfirm(ui.galleryResult, Object.assign(confirmSpecFromText(question), { yes: { label: 'Ja, kaufen' }, timeoutMs: 3 * 60 * 1000 }));
+                const okBuy = await uiConfirm(ui.galleryResult, Object.assign(confirmSpecFromText(question), {
+                    facts: [['Höchstens', fmtCoins(prepared.total)], ['Punkte / Ziel', prepared.assessment.score+' / '+target.threshold]],
+                    rows: prepared.purchases.map(p => ({ r: p.rating, name: p.name, coins: p.maxPrice, note: p.versionLabel || '' })), exact: true,
+                    details: { label: 'Karten', lines: prepared.purchases.map(p => p.name+' ('+p.rating+(p.versionLabel ? ', '+p.versionLabel : '')+', ID '+p.resourceId+'): bis '+fmtCoins(p.maxPrice)) },
+                    text: 'Preise werden nicht automatisch erhöht. Langsamer Kauf, danach die Auswahl im Spiel bewerten.', yes: { label: 'Ja, kaufen' }, timeoutMs: 3 * 60 * 1000 }));
                 if (!okBuy) {
                     diag.phase = 'nicht freigegeben'; renderGallerySet(ch.meta,ch.set,ch.owned); return;
                 }
@@ -22299,7 +22350,7 @@ const HybridSbcEa = (() => {
         if (!(total <= saved.total)) return { ok: false, why: 'Summe jetzt höher' };
         return { ok: true };
     }
-    function galleryClaudeConfirm(title, lines) {
+    function galleryClaudeConfirm(title, lines, extra) {
         return new Promise(resolve => {
             try { if (tabCurrent !== 'galerie') setTab('galerie'); } catch (e) {}
             try { if (ui.panel && !ui.panel.classList.contains('open')) togglePanel(); } catch (e) {}
@@ -22307,7 +22358,8 @@ const HybridSbcEa = (() => {
             // v6.43.0: derselbe Freigabe-Kasten wie ueberall (Optik); Fristen und Knoepfe unveraendert.
             setGalleryResult('<div class="sbc-opt-confirm" id="' + id + '">' + confirmBoxHtml({
                 title: 'KI möchte kaufen: ' + title + '?',
-                text: lines.join('\n') + '\nJe Karte höchstens der gemessene Marktpreis, nichts wird erhöht.',
+                facts: extra && extra.facts, rows: extra && extra.rows, details: extra ? { label: 'Karten', lines: lines.slice(0, -1) } : null,
+                text: (extra ? lines.slice(-1) : lines).join('\n') + '\nJe Karte höchstens der gemessene Marktpreis, nichts wird erhöht.',
                 yes: { label: 'Ja, kaufen', attrs: { 'data-act': 'yes' } },
                 no: { label: 'Abbrechen', attrs: { 'data-act': 'no' } }
             }) + '</div>');
@@ -22458,7 +22510,8 @@ const HybridSbcEa = (() => {
             galleryClaudeState.progress = chatOk ? 'Im Chat freigegeben - kaufe' : 'Warte auf Rasmus\' Freigabe im Panel (Reiter Galerie)';
             diag.approval = chatOk ? 'chat' : 'panel';
             const ok = chatOk ? true : await galleryClaudeConfirm(row.name + ' → Note ' + grade, prepared.purchases.map(p => p.name + ' (' + p.rating + (p.versionLabel ? ', ' + p.versionLabel : '') + '): höchstens ' + fmtCoins(p.maxPrice))
-                .concat(['Zusammen höchstens ' + fmtCoins(prepared.total) + ' · danach ' + prepared.assessment.score + ' Punkte (Ziel ' + threshold + ')']));
+                .concat(['Zusammen höchstens ' + fmtCoins(prepared.total) + ' · danach ' + prepared.assessment.score + ' Punkte (Ziel ' + threshold + ')']),
+                { facts: [['Höchstens', fmtCoins(prepared.total)]], rows: prepared.purchases.map(p => ({ r: p.rating, name: p.name, coins: p.maxPrice, note: p.versionLabel || '' })) });
             if (!ok) { diag.phase = 'nicht freigegeben'; setGalleryResult('<div class="sbc-opt-dim">Kauf für ' + escapeHtml(row.name) + ' nicht freigegeben - nichts gekauft.</div>'); return { set: row.name, grade: grade, confirmed: false, bought: 0 }; }
             // v6.23.0: Markt-Takt - Marktsperre, Abstand zum letzten Kauf-Lauf, Suchen-Budget.
             await marketGuardGate({ searches: prepared.purchases.length * 2, buyRun: true }, 'Kauf', t => { galleryClaudeState.progress = t; });
@@ -24024,6 +24077,7 @@ const HybridSbcEa = (() => {
                 noLive ? noLive + (noLive === 1 ? ' Preis stammt' : ' Preise stammen') + ' von fut.gg – der Markt zeigt gerade kein Angebot' : null,
                 built.skipped.length ? built.skipped.length + ' nicht dabei (siehe Karten)' : null
             ].filter(Boolean),
+            rows: built.plan.map(p => ({ r: p.rating, name: p.name, coins: p.maxPrice, note: p.versionLabel || '', warn: p.source !== 'live' ? 'fut.gg-Preis, kein Angebot am Markt' : '' })), exact: true,
             details: { label: 'Karten', lines: lines.split('\n').concat(built.skipped.map(s => 'Nicht dabei – ' + s.name + ': ' + s.reason)) },
             text: 'Ein Kauf alle 4–8 s, Abbruch bei Fehlern. ' + BUY_REPLAN_NOTE,
             yes: { label: 'Ja, kaufen' }, timeoutMs: 3 * 60 * 1000
@@ -26437,6 +26491,7 @@ const HybridSbcEa = (() => {
                 title: sellable.length + (sellable.length === 1 ? ' Karte' : ' Karten') + ' auf den Transfermarkt stellen?',
                 facts: [['Sofortkauf zusammen', fmtCoins(sum)], ['Dauer', '1 Stunde'],
                         ['Aufschlag', mk && mk.tiers ? '+ ' + mk.tiers + (mk.tiers === 1 ? ' Stufe' : ' Stufen') : mk && mk.pct ? '+ ' + Math.round(mk.pct * 100) + ' %' : 'keiner']],
+                rows: sellable.map(function (x) { return { r: x.rec.rating, name: x.rec.name, coins: x.price.buyNow }; }), rowsHead: 'Sofortkauf',
                 details: { label: 'Karten', lines: sellable.map(function (x) { return x.rec.name + ': ' + fmtCoins(x.price.buyNow); }) },
                 text: 'Die Karten bleiben für die Galerie gezählt (sie waren im Verein) – bewerten kannst du später im Spiel.',
                 yes: { label: 'Ja, listen' }, timeoutMs: 3 * 60 * 1000 },
@@ -26576,6 +26631,7 @@ const HybridSbcEa = (() => {
             const okC = await uiConfirm(ui.futbinResult, {
                 title: built.plan.length + (built.plan.length === 1 ? ' Konzept-Spieler kaufen?' : ' Konzept-Spieler nach und nach kaufen?'),
                 facts: [['Höchstens', fmtCoins(total)], coins != null ? ['Kontostand', fmtCoins(coins)] : null].filter(Boolean),
+                rows: built.plan.map(p => ({ r: p.rating, name: p.name, coins: p.maxPrice })),
                 details: { label: 'Spieler', lines: lines.split('\n') },
                 text: 'Ein Kauf alle 3–6 s, Abbruch bei Fehlern. ' + BUY_REPLAN_NOTE,
                 yes: { label: 'Ja, kaufen' }, timeoutMs: 3 * 60 * 1000 },
@@ -30919,6 +30975,13 @@ const HybridSbcEa = (() => {
         batchConfirmPlan = plan;
         document.getElementById('sbc-opt-batch-confirm-title').textContent = title;
         document.getElementById('sbc-opt-batch-confirm-body').textContent = body;
+        // v6.73.0: was danach weg ist, als Zahl (dieselben Karten wie in der Vorschau)
+        const fx = document.getElementById('sbc-opt-batch-confirm-facts');
+        if (fx) {
+            const all = (plan && plan.rounds || []).reduce(function (a, r) { return a.concat(r.players || []); }, []);
+            const st = all.filter(function (p) { return p.isStorage; }).length;
+            fx.innerHTML = all.length ? confirmFactsHtml([['Danach weg', all.length + (all.length === 1 ? ' Karte' : ' Karten')], ['Aus dem Storage', String(st)], ['Aus dem Verein', String(all.length - st)]]) : '';
+        }
         box.hidden = false;
         if (typeof ptConfirmShown === 'function') ptConfirmShown(box);
         if (ui.batchRun) ui.batchRun.style.display = 'none';

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.65.0
+// @version      6.65.2
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.65.0';
+    const VERSION = '6.65.2';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -146,6 +146,9 @@
             lastSquadPutBody: null,  // letzter PUT-Body an den Squad (fuers 460-Debugging)
             staleRecover: null,      // Erholungsversuch bei veralteter challengeId
             staleSessionRetry: 0,    // Session-Erneuerungen nach 404/475
+            oneClickSubmit: null,    // v6.29.7: Punkte-SBC-Abgabe in EAs Ansicht
+            sbcSubmitSeen: null,     // v6.65.1: normale SBC-Abgaben ausserhalb von PitTools
+            poolHeal: null,          // v6.65.1: verbrauchte Storage-Karten nach 404/475 entfernt
             staleWaitRetry: 0,       // Geduld-Nachlagen (v5.11.9, EA verdaut noch)
             throttle: null,          // EA weist ab: Anzahl/letzte Meldung (429/503/512/Failed to fetch)
             confirmDisabled: null,   // Abgabe-Bestaetigung abgeschaltet (eigene Notbremse)
@@ -626,6 +629,65 @@
             if (gone.length) removeFromPool(gone);
         } catch (e) {}
     }
+    // v6.65.1: Normale SBCs, die NICHT PitTools abgibt (EAs Submit-Knopf,
+    // PaleTools' Wiederholen/Smart Builder). Live 26.12.: drei solche Abgaben,
+    // ihre Storage-Karten blieben im Pool, "10x 82+ Upgrade" plante sie wieder
+    // ein -> jeder Kader-PUT 475. Pure: Challenge und Item-IDs aus dem
+    // Kader-PUT lesen; null, wenn es keiner ist.
+    function sbcSquadPutIds(method, url, body) {
+        try {
+            if (String(method || '').toUpperCase() !== 'PUT') return null;
+            const m = String(url || '').match(/\/sb[sc]\/challenge\/(\d+)\/squad(\?|$)/i);
+            if (!m) return null;
+            const data = typeof body === 'string' ? JSON.parse(body) : body;
+            if (!data || !Array.isArray(data.players)) return null;
+            const ids = data.players.map(p => p && p.itemData && Number(p.itemData.id) > 0 ? String(p.itemData.id) : null).filter(Boolean);
+            return { challengeId: m[1], ids: ids };
+        } catch (e) { return null; }
+    }
+    // Pure: Challenge-ID, wenn der Request EAs Abgabe ist (PUT sbs/challenge/<id>).
+    function sbcSubmitChallengeId(method, url) {
+        if (String(method || '').toUpperCase() !== 'PUT') return null;
+        const m = String(url || '').match(/\/sb[sc]\/challenge\/(\d+)(\?|$)/i);
+        return m ? m[1] : null;
+    }
+    // Pure: hat EA die Abgabe angenommen? 200 allein reicht NICHT - bei einem
+    // Kader-Konflikt antwortet EA auch mit 200, aber mit "squads" statt Belohnung.
+    function sbcSubmitAccepted(status, body) {
+        try {
+            const st = parseInt(status, 10);
+            if (!(st >= 200 && st < 300)) return false;
+            const data = typeof body === 'string' ? JSON.parse(body) : body;
+            return !!data && !data.squads && Array.isArray(data.grantedChallengeAwards);
+        } catch (e) { return false; }
+    }
+    // Zuletzt gespeicherter Kader je Challenge; ids = null vergisst ihn.
+    function noteSbcSquadSaved(challengeId, ids) {
+        const m = STATE.sbcSquadSaved || (STATE.sbcSquadSaved = new Map());
+        m.delete(String(challengeId));
+        if (ids) m.set(String(challengeId), ids.map(String));
+        while (m.size > 10) m.delete(m.keys().next().value);
+    }
+    // Antwort auf Kader-PUT bzw. Abgabe der Web App verarbeiten.
+    function onSbcSquadTraffic(method, url, reqBody, status, respBody) {
+        try {
+            const put = sbcSquadPutIds(method, url, reqBody);
+            if (put) {
+                const st = parseInt(status, 10);
+                if (st >= 200 && st < 300) noteSbcSquadSaved(put.challengeId, put.ids);
+                return;
+            }
+            const cid = sbcSubmitChallengeId(method, url);
+            if (cid == null || !sbcSubmitAccepted(status, respBody)) return;
+            const ids = STATE.sbcSquadSaved && STATE.sbcSquadSaved.get(cid);
+            const want = new Set(ids || []);
+            const gone = (STATE.pool || []).filter(p => p && want.has(String(p.id)));
+            const d = STATE.diag.sbcSubmitSeen || (STATE.diag.sbcSubmitSeen = { count: 0 });
+            d.count++; d.at = Date.now(); d.challengeId = cid; d.ids = ids ? ids.length : null; d.removed = gone.length;
+            noteSbcSquadSaved(cid, null); // wiederholbare SBCs behalten ihre ID - der Kader ist verbraucht
+            if (gone.length) removeFromPool(gone);
+        } catch (e) { reportError('onSbcSquadTraffic', e); }
+    }
     // v6.30.0: Handkaeufe der EA-Oberflaeche mitlesen. Ein Sofortkauf von Hand
     // landet in den Transferzielen - nicht im Pool - und PitTools plante die
     // Karte danach erneut (live 23.11.: Scott 86, Bournemouth). Pure: aus EAs
@@ -739,6 +801,10 @@
                         if (ocIds) onOneClickSubmitted(ocIds, resp && resp.status);
                     }
                     const fm = String((init && init.method) || (input && input.method) || 'GET').toUpperCase();
+                    if (url && fm === 'PUT' && RE_SBC_CHALLENGE_BY_ID.test(String(url))) { // v6.65.1: Kader/Abgabe der Web App
+                        const sst = resp && resp.status, sbody = init && init.body;
+                        resp.clone().text().then(function (txt) { onSbcSquadTraffic(fm, url, sbody, sst, txt); }).catch(function () {});
+                    }
                     if (url && fm === 'PUT' && /\/trade\/\d+\/bid(\?|$)/.test(String(url))) { // v6.30.0: Handkauf mitlesen
                         const fst = resp && resp.status;
                         resp.clone().text().then(function (txt) { onBidWon(galleryBidWonRecords(fm, url, fst, txt), bidWonKeys(txt)); }).catch(function () {});
@@ -839,6 +905,12 @@
                     this.addEventListener('loadend', function () {
                         noteSbsTraffic(m, url, this.status);
                         if (oneClickIds) onOneClickSubmitted(oneClickIds, this.status);
+                        if (m === 'PUT') { // v6.65.1: Kader/Abgabe der Web App
+                            try {
+                                const rt = this.responseType;
+                                onSbcSquadTraffic(m, url, body, this.status, (!rt || rt === 'text') ? this.responseText : (rt === 'json' ? this.response : null));
+                            } catch (e) {}
+                        }
                     });
                 }
                 // v5.20.0: Marktsuchen MIT Query festhalten (welche Parameter
@@ -1986,6 +2058,16 @@
         for (const k in by) { if (by[k] && by[k].budgetExhausted) return true; }
         return false;
     }
+    // v6.65.1: Sind die Vorgaben wirklich unsicher? Ein abgeschnittener
+    // Entity-Scan ist egal, wenn die Set-Liste dieser SBC vollstaendig gelesen
+    // wurde - sie ist die verlaesslichere Quelle (live 26.12.: Warnung bei
+    // jeder "82x10", obwohl alles erkannt war).
+    function constraintsUncertain() {
+        if (!anyDeepScanTruncated()) return false;
+        const by = (STATE.diag.scanStats || {}).deepScanBySource || {};
+        const node = by['set-node'];
+        return !((STATE.setChallengesBySet || {})[STATE.sbc.setId] && node && !node.budgetExhausted && !node.depthCapped);
+    }
     // Set-Challenges fuer das AKTUELLE Set aktiv nachladen (ein GET, laeuft
     // durch die normale 401-Kaskade von apiGet). Die zuverlaessigste Quelle
     // fuer Vorgaben ist der elgReq-Block dieser Antwort (klein, exakt,
@@ -2398,7 +2480,16 @@
                 Object.keys(raw.academyAttributes).length) return true;
             if (raw.evolutionId != null && Number(raw.evolutionId) > 0) return true;
             if (raw.evolutionData || raw.evoPath || raw.isEvo === true || raw.isAcademy === true) return true;
-            // Live verifiziert (fc26): Evos tragen tradableBeforeAcademy
+            // v6.65.2: EAs Karten-OBJEKTE (UTItemEntity, z.B. aus services.Club.search)
+            // setzen tradableBeforeAcademy IMMER (Standard = tradable, Bundle 11502) -
+            // dort hielt die Zeile darunter jede Karte fuer ein Evo (Punkte-SBC:
+            // 1512 von 1516). Ihr Merkmal ist upgrades: nur gesetzt, wenn der Server
+            // academyAttributes mitschickt. Weicht tradableBeforeAcademy von tradable
+            // ab, kam der Wert vom Server - ebenfalls ein Evo.
+            if (typeof raw.isEnrolledInAcademy === 'function') {
+                return !!raw.upgrades || (raw.tradableBeforeAcademy != null && raw.tradable != null && !!raw.tradableBeforeAcademy !== !!raw.tradable);
+            }
+            // Rohe Server-Items, live verifiziert (fc26): Evos tragen tradableBeforeAcademy
             if (raw.tradableBeforeAcademy !== undefined && raw.tradableBeforeAcademy !== null) return true;
             if (typeof raw.isAcademyItem === 'function' && raw.isAcademyItem()) return true;
         } catch (e) {}
@@ -5850,7 +5941,10 @@
         // kein Regex-Duplikat (dasselbe gilt fuer verifySquadCount unten).
         const pfx = STATE.sbc.apiPrefix || 'sbs';
         try {
-            await apiPut(pfx + '/challenge/' + STATE.sbc.challengeId + '/squad', { players: players });
+            const cid = STATE.sbc.challengeId;
+            await apiPut(pfx + '/challenge/' + cid + '/squad', { players: players });
+            // Eigene PUTs laufen am Mitschnitt vorbei - sonst gaelte dort der VORIGE Kader.
+            try { noteSbcSquadSaved(cid, result.players.map(p => p.id)); } catch (e) {}
         } catch (e) {
             // Kam der Verein aus dem Cache, ist eine abgelehnte Karte der Fall,
             // den die drei Sperren NICHT abdecken koennen: eine billige Karte
@@ -6037,6 +6131,29 @@
             }
         } catch (e) {}
     }
+    // Pure: welche als Storage gefuehrten Karten kennt EAs Storage nicht mehr?
+    // null = Antwort unbrauchbar (dann nichts anfassen).
+    function storageGone(players, json) {
+        if (!json || !Array.isArray(json.itemData)) return null;
+        const have = new Set(json.itemData.map(it => String(it && it.id)));
+        return (players || []).filter(p => p && p.isStorage && !have.has(String(p.id)));
+    }
+    /**
+     * v6.65.1: Nach 404/475 EINMAL nachsehen, ob geplante Storage-Karten noch
+     * da sind (eine Anfrage). Fehlen welche, fliegen ALLE verschwundenen
+     * Storage-Karten aus dem Pool. Liefert die Zahl der fehlenden Karten im
+     * Plan; 0 = daran liegt es nicht (bisherige Erholung laeuft weiter).
+     */
+    async function healStalePool(players) {
+        if (!(players || []).some(p => p && p.isStorage)) return 0;
+        const json = await apiGet('storagepile');
+        const missing = storageGone(players, json);
+        if (!missing || !missing.length) return 0;
+        const all = storageGone(STATE.pool, json);
+        STATE.diag.poolHeal = { at: Date.now(), planned: missing.length, removed: all.length, ids: missing.slice(0, 11).map(p => p.id) };
+        removeFromPool(all);
+        return missing.length;
+    }
     async function submitToSbc(result, _retried, batchProgress) {
         if (!result || !result.players || result.players.length === 0)
             throw new Error('Kein Ergebnis zum Eintragen.');
@@ -6078,6 +6195,19 @@
         if (/\b(404|475)\b/.test(msg)) {
             // Wie oft schon nachgelegt wurde (alte Aufrufer geben true).
             const tries = (_retried === true) ? 1 : (Number(_retried) || 0);
+            // ZUERST die einfachste Ursache: geplante Karten sind schon weg.
+            // Dann hilft kein Nachlegen, nur ein neuer Plan.
+            if (tries === 0) {
+                let gone = 0;
+                try { gone = await healStalePool(result.players); } catch (e) { warn('Storage-Abgleich nicht möglich:', e.message); }
+                if (gone > 0) {
+                    const err = new Error(gone + (gone === 1 ? ' geplante Karte liegt' : ' geplante Karten liegen') +
+                        ' nicht mehr im Storage (schon verbraucht). Der Pool ist bereinigt – bitte neu planen' +
+                        (batchProgress ? ' — ' + batchProgress.done + ' von ' + batchProgress.total + ' geschafft.' : '.'));
+                    err.poolHealed = gone;
+                    throw err;
+                }
+            }
             // ERHOLUNG statt Handarbeit: die verbrauchte Instanz gegen die
             // frische desselben Sets tauschen und neu versuchen. Der Tausch
             // passiert nur, wenn GENAU EINE Challenge zur geplanten Signatur
@@ -21972,6 +22102,11 @@ const HybridSbcEa = (() => {
         try { if (it && it.id != null && STATE.evoRaws && STATE.evoRaws.has(String(it.id))) return true; } catch (e) {}
         return false;
     }
+    /** Pure: nur Vereinskarten, die der (evo-freie) Pool kennt - verglichen ueber die Item-ID. */
+    function pointsClubInPool(club, pool) {
+        const have = new Set((pool || []).map(p => String(p && p.id)));
+        return (club || []).filter(it => it && it.id != null && have.has(String(it.id)));
+    }
     /** Basis-IDs aller Evos im Verein (aus dem Laden des Vereins). */
     function pointsEvoPersons() {
         const out = new Set();
@@ -22087,7 +22222,13 @@ const HybridSbcEa = (() => {
             if (box) box.innerHTML = '<div class="sbc-opt-dim">Storage wird gelesen …</div>';
             const storage = await pointsFetchPile(info.id, P.STORAGE, n => { if (box) box.innerHTML = '<div class="sbc-opt-dim">Storage: ' + n + ' Karten …</div>'; });
             const club = await pointsFetchPile(info.id, P.CLUB, n => { if (box) box.innerHTML = '<div class="sbc-opt-dim">Verein: ' + n + ' Karten …</div>'; });
-            const c = pointsCandidates(storage, club, pointsLockedSet(), pointsEvoPersons(), pointsBoughtIds(), pointsIsEvoItem);
+            // v6.65.2: Vereinskarten nur, wenn sie im Pool stehen - der ist aus rohen Server-Items
+            // gebaut und evo-frei. STATE.evoRaws allein reicht nicht: kommt der Verein aus dem
+            // Cache, ist es leer. Evos NIE verbauen.
+            const clubOwn = pointsClubInPool(club, STATE.pool);
+            const clubKnown = !!STATE.poolFullLoadDone && !STATE.loading && !STATE.loadIncomplete;
+            const c = pointsCandidates(storage, clubOwn, pointsLockedSet(), pointsEvoPersons(), pointsBoughtIds(), pointsIsEvoItem);
+            diag.clubKnown = clubKnown; diag.clubNotInPool = club.length - clubOwn.length;
             diag.storage = storage.length; diag.club = club.length; diag.skipped = c.skipped;
             const gr = { storage: c.cands.filter(x => x.storage), filler: c.cands.filter(x => x.kind === 'filler'), dup: c.cands.filter(x => x.kind === 'dup'), gold: c.cands.filter(x => x.kind === 'gold') };
             diag.groups = { storage: gr.storage.length, filler: gr.filler.length, dup: gr.dup.length, gold: gr.gold.length, evoKnown: STATE.evoRaws ? STATE.evoRaws.size : 0 };
@@ -22142,6 +22283,7 @@ const HybridSbcEa = (() => {
             const clP = res.picks.filter(x => !(x.src === 'storage' || (x.storage && !x.src)));
             const byScore = (a, b) => Number(b.score) - Number(a.score);
             let h = '<div class="sbc-opt-dim">' + escapeHtml(head + warnSel) + '</div>';
+            if (!clubKnown) h += '<div class="sbc-opt-warn">⚠ Verein nicht vollständig geladen – Vereinskarten fehlen evtl. in der Auswahl.</div>';
             if (clP.length) h += '<div class="sbc-opt-warn-box"><b>Aus dem VEREIN (' + clP.length + ') - bitte prüfen:</b>' + clP.slice().sort(byScore).map(pointsPickLabel).join('') + '</div>';
             h += '<div class="sbc-opt-group-title">Aus dem Storage' + (stP.some(x => x.bought) ? ' und gekauft' : '') + ' (' + stP.length + ')</div><div class="sbc-opt-batch-cards">' + stP.slice().sort(byScore).map(pointsPickLabel).join('') + '</div>';
             h += '<div class="sbc-opt-dim">Jetzt im Spiel prüfen und selbst abgeben (Review → Submit).</div>';
@@ -26229,6 +26371,10 @@ const HybridSbcEa = (() => {
             navigation: navigationKind(),
             // Wie oft musste nach 404/475 die Session erneuert werden?
             staleSessionRetry: STATE.diag.staleSessionRetry || 0,
+            // v6.65.1: Abgaben ausserhalb von PitTools und verbrauchte Karten im Pool.
+            oneClickSubmit: STATE.diag.oneClickSubmit || null,
+            sbcSubmitSeen: STATE.diag.sbcSubmitSeen || null,
+            poolHeal: STATE.diag.poolHeal || null,
             staleWaitRetry: STATE.diag.staleWaitRetry || 0,
             // Drosselung durch EA - erklaert 475/404 beim Eintragen.
             throttle: STATE.diag.throttle || null,
@@ -26867,7 +27013,7 @@ const HybridSbcEa = (() => {
         if (passivRun) toast(passivRun, 'warn');
         // Scan abgeschnitten, aber ETWAS erkannt: weitermachen (kein Abbruch),
         // aber sichtbar machen, dass die Vorgaben unvollstaendig sein koennten.
-        if (anyDeepScanTruncated()) {
+        if (constraintsUncertain()) {
             toast('Vorgaben-Scan abgeschnitten – Vorgaben evtl. unvollständig. Ergebnis vor dem Abgeben prüfen.', 'warn');
         }
         // KEINE Vorab-Warnung aus reqDump-Scopes (war v4.34.0 und ist wieder
@@ -26899,7 +27045,16 @@ const HybridSbcEa = (() => {
                 setStatus('Lösung gefunden (OVR ' + res.ovr + ') - trage ein...');
                 // Direkt eintragen - ein Klick, fertig. Der separate Button
                 // bleibt als "Erneut eintragen"-Fallback sichtbar.
-                await submitCurrentResult();
+                const back = await submitCurrentResult(true);
+                if (back && back.poolHealed) {
+                    // v6.65.1: verbrauchte Karten sind raus - EINMAL neu rechnen und eintragen.
+                    ptLogRecord(back.poolHealed + (back.poolHealed === 1 ? ' Karte war' : ' Karten waren') + ' schon verbraucht – neu gerechnet.', 'warn');
+                    setStatus('verbrauchte Karten entfernt - rechne neu...');
+                    res = SolverCore.solve(STATE.pool, cfg);
+                    renderResult(res);
+                    if (res.ok) await submitCurrentResult();
+                    else { setStatus('keine Lösung'); toast(res.reason || 'Keine Lösung gefunden.', 'error'); }
+                }
             } else {
                 setStatus('keine Lösung');
                 toast(res.reason || 'Keine Lösung gefunden.', 'error');
@@ -30654,7 +30809,8 @@ const HybridSbcEa = (() => {
         return found;
     }
     // [SBCCTRL-END]
-    async function submitCurrentResult() {
+    // mayReplan: der Aufrufer rechnet bei verbrauchten Karten selbst neu (Rueckgabe { poolHealed }).
+    async function submitCurrentResult(mayReplan) {
         const res = STATE.lastResult;
         if (!res || !res.ok) {
             toast('Kein gültiges Ergebnis zum Eintragen. Erst "Optimieren" ausführen.', 'error');
@@ -30677,11 +30833,14 @@ const HybridSbcEa = (() => {
             removeFromPool(res.players);
             setStatus('eingetragen ✓ (' + sub.confirmed + ' bestätigt)');
             if (live) {
-                toast('Team eingetragen ✓ Server bestätigt ' + sub.confirmed + ' Spieler. Prüfen und selbst auf Submit drücken.', '');
+                // v6.65.1: KEIN Popup - es verdeckte genau das Team, das man jetzt
+                // pruefen will. Statuszeile und Protokoll nennen es.
+                ptLogRecord('Team eingetragen ✓ Server bestätigt ' + sub.confirmed + ' Spieler.', 'ok');
             } else {
                 toast('Team eingetragen ✓ Server bestätigt ' + sub.confirmed + ' Spieler. Falls das Feld leer aussieht: Challenge einmal verlassen und neu öffnen.', 'warn');
             }
         } catch (e) {
+            if (mayReplan && e && e.poolHealed) return { poolHealed: e.poolHealed };
             setStatus('Eintrag fehlgeschlagen');
             const hint = /460|400/.test(String(e && e.message))
                 ? ' Tipp: Der Server lehnt vermutlich eine Karte ab, die nicht mehr verfügbar ist (Pool veraltet). Einmal "Spieler laden" drücken und neu optimieren.'

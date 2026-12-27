@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.67.0
+// @version      6.68.0
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.67.0';
+    const VERSION = '6.68.0';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -11097,6 +11097,11 @@
                         <div class="step" data-step="3"><span class="dot">3</span><span class="lbl">Kaufen</span></div>
                         <div class="step" data-step="4"><span class="dot">4</span><span class="lbl">Abgeben</span></div>
                     </div>
+                    <div class="sbc-opt-withtip sbc-opt-mt2">
+                        <label class="sbc-opt-chiplabel">Suche</label>
+                        <button type="button" class="sbc-opt-tip" aria-label="Info: Suche" aria-expanded="false" data-tip="Schnell: höchstens 3 günstige Lösungen mit futbin-Preisen, für einfache SBCs. Live-Preise kommen erst vor dem Kaufen. Gründlich: 8 Lösungen, die besten am EA-Markt geprüft.">i</button>
+                    </div>
+                    <div class="sbc-opt-chips" id="sbc-opt-futbin-mode" role="group" aria-label="Suche"></div>
                     <label class="sbc-opt-chiplabel">Preise für</label>
                     <div class="sbc-opt-chips" id="sbc-opt-futbin-platform"></div>
                     <div class="sbc-opt-withtip">
@@ -11105,7 +11110,7 @@
                         <span class="track" aria-hidden="true"></span>
                         <span class="txt">Live-Preise prüfen</span>
                     </label>
-                    <button type="button" class="sbc-opt-tip" aria-label="Info: Live-Preise prüfen" aria-expanded="false" data-tip="Empfohlen: prüft die besten Lösungen am EA-Markt. Dauert ein paar Sekunden pro Karte.">i</button>
+                    <button type="button" class="sbc-opt-tip" aria-label="Info: Live-Preise prüfen" aria-expanded="false" data-tip="Empfohlen: prüft die besten Lösungen am EA-Markt. Dauert ein paar Sekunden pro Karte. Gilt für die Suche „Gründlich“.">i</button>
                     </div>
                     <button class="sbc-opt-btn primary sbc-opt-btn-icon sbc-opt-main" id="sbc-opt-futbin-search"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m21 21-4.3-4.3"/></svg><span>Futbin-Lösungen suchen</span></button>
                     <div class="sbc-opt-result" id="sbc-opt-futbin-result"></div>
@@ -11678,6 +11683,7 @@
             reserveFrom: panel.querySelector('#sbc-opt-reservefrom'),
             useLocks: panel.querySelector('#sbc-opt-uselocks'),
             futbinPlatform: panel.querySelector('#sbc-opt-futbin-platform'),
+            futbinMode: panel.querySelector('#sbc-opt-futbin-mode'),
             futbinMarket: panel.querySelector('#sbc-opt-futbin-market'),
             hybridClubSearch: panel.querySelector('#sbc-opt-hybrid-club-search'),
             hybridSearch: panel.querySelector('#sbc-opt-hybrid-search'),
@@ -14114,6 +14120,23 @@ const HybridSbcEa = (() => {
             (a.eval.missing - b.eval.missing) || (a.listRank - b.listRank));
     }
     /**
+     * Schnell-Zukauf (Rasmus 26.12.: "fuer so ganz einfache faelle brauchen wir
+     * nicht ganz so viele durchsuchen"): genug gesucht? Ja nach max lesbaren
+     * Kadern - oder frueher, wenn einer in der richtigen Formation steht, alle
+     * Preise kennt und entweder nichts zu kaufen braucht oder (samt Aufschlag
+     * fuer ueberlaufene Listenplaetze) hoechstens so viel kostet wie der
+     * naechste Kader laut Liste. Rein.
+     */
+    function quickSearchDone(cands, nextListPrice, max) {
+        if (cands.length >= max) return true;
+        return cands.some(c => c.formationOk !== false && c.eval.unpriced === 0 && c.adjCost != null &&
+            (c.eval.missing === 0 || (nextListPrice != null && c.adjCost <= nextListPrice)));
+    }
+    /** Schnell-Zukauf: Live-Summe deutlich ueber der Schaetzung (mind. 1,5x und 1.000 Coins)? Rein. */
+    function quickPriceJump(estimate, live) {
+        return estimate != null && live != null && live >= estimate * 1.5 && live - estimate >= 1000;
+    }
+    /**
      * v5.27.0: Wann der Marktcheck ueber die ersten `top` Kandidaten hinaus
      * WEITERGEHT. Live (Report v5.26.0, "Manchester Calling"): die drei
      * futbin-billigsten kosteten am EA-Markt 23.000-29.200, der vierte war
@@ -16277,6 +16300,7 @@ const HybridSbcEa = (() => {
     const FUTBIN_CANDIDATES = 8;     // so viele Listen-Loesungen werden als Kader geladen
     const FUTBIN_MARKET_TOP = 3;     // davon werden die besten am EA-Markt gegengeprueft
     const FUTBIN_MARKET_MAX = 6;     // v5.27.0: weiter pruefen, solange ungepruefte laut futbin billiger sind - hoechstens so viele
+    const FUTBIN_QUICK_MAX = 3;      // Suche "Schnell": hoechstens so viele Kader, kein Marktcheck
     const FUTBIN_SKIP_TOP = 2;       // ohne Marktcheck: Aufschlag auf die ersten Listenplaetze
     const FUTBIN_FETCH_GAP_MS = 400;
     // EAs Marktsuche ist drossel-empfindlich (ein "too many requests" kann den
@@ -16310,6 +16334,7 @@ const HybridSbcEa = (() => {
         try { s = JSON.parse(localStorage.getItem('sbcOptFutbin') || '{}') || {}; } catch (e) { s = {}; }
         if (s.platform !== 'pc' && s.platform !== 'ps') s.platform = detectPlatform();
         if (typeof s.market !== 'boolean') s.market = true;
+        if (s.mode !== 'schnell') s.mode = 'gruendlich';
         return s;
     }
     function saveFutbinSettings(s) {
@@ -16781,6 +16806,7 @@ const HybridSbcEa = (() => {
     function initFutbinUi() {
         if (!ui.futbinSearch) return;
         renderFutbinPlatformChips();
+        renderFutbinModeChips();
         const s = readFutbinSettings();
         if (ui.futbinMarket) {
             ui.futbinMarket.checked = !!s.market;
@@ -16795,6 +16821,25 @@ const HybridSbcEa = (() => {
             ui.futbinResult.className = 'sbc-opt-result show sbc-opt-result-empty';
             ui.futbinResult.innerHTML = 'Öffne eine Kauf-SBC im Spiel und tippe auf <b>Lösungen suchen</b>.';
         }
+    }
+    /** Schnell-Zukauf: Wahl der Suchtiefe, gemerkt in sbcOptFutbin.mode. */
+    function renderFutbinModeChips() {
+        const box = ui.futbinMode;
+        if (!box) return;
+        box.innerHTML = '';
+        const cur = readFutbinSettings().mode;
+        [['schnell', 'Schnell'], ['gruendlich', 'Gründlich']].forEach(function (pair) {
+            const b = document.createElement('button');
+            b.type = 'button';
+            b.className = 'sbc-opt-chip' + (cur === pair[0] ? ' on' : '');
+            b.setAttribute('aria-pressed', String(cur === pair[0]));
+            b.textContent = pair[1];
+            b.addEventListener('click', function () {
+                const c = readFutbinSettings(); c.mode = pair[0]; saveFutbinSettings(c);
+                renderFutbinModeChips();
+            });
+            box.appendChild(b);
+        });
     }
     function renderFutbinPlatformChips() {
         const box = ui.futbinPlatform;
@@ -18958,6 +19003,8 @@ const HybridSbcEa = (() => {
             const year = futbinYear(STATE.diag.gameName, window.fut_year);
             const url = futbinChallengeUrl(year, cid);
             diag.url = url;
+            const quick = s.mode === 'schnell';
+            diag.mode = s.mode;
             setFutbinStep(1);
             setFutbinResult('<div class="sbc-opt-dim">Lade Lösungen (Futbin, danach FUT.GG falls nötig) für Challenge ' + escapeHtml(String(cid)) + ' ...</div>');
             let list = [], futbinError = null;
@@ -18990,7 +19037,8 @@ const HybridSbcEa = (() => {
             const cands = [];
             for (let i = 0; i < picks.length; i++) {
                 const row = picks[i];
-                setFutbinResult(progressHtml('Lade Kader ' + (i + 1) + ' von ' + picks.length + ' ...', i, picks.length));
+                const pickN = quick ? Math.max(i + 1, Math.min(FUTBIN_QUICK_MAX, picks.length)) : picks.length;
+                setFutbinResult(progressHtml('Lade Kader ' + (i + 1) + ' von ' + (quick ? 'höchstens ' : '') + pickN + ' ...', i, pickN));
                 try {
                     let squad = row.squad || null;
                     if (!squad) {
@@ -19008,19 +19056,22 @@ const HybridSbcEa = (() => {
                     cands.push({
                         row: row, squad: squad, owned: owned, eval: ev, listRank: row.listRank,
                         listPrice: priceOf(row),
-                        adjCost: row.source === 'futgg' ? priceOf(row) : (s.market ? ev.cost : crowdAdjustedCost(ev.cost, row.listRank, FUTBIN_SKIP_TOP, 1.15)),
+                        adjCost: row.source === 'futgg' ? priceOf(row) : (s.market && !quick ? ev.cost : crowdAdjustedCost(ev.cost, row.listRank, FUTBIN_SKIP_TOP, 1.15)),
                         formationOk: eaFormation ? formationMatches(squad.formation, eaFormation) : null,
                         liveCost: null, liveUnknown: 0, livePruned: false
                     });
                 } catch (e) { diag.errors.push('Kader ' + row.squadId + ': ' + (e && e.message || e)); }
+                if (quick && quickSearchDone(cands, picks[i + 1] ? priceOf(picks[i + 1]) : null, FUTBIN_QUICK_MAX)) break;
                 await futbinSleep(FUTBIN_FETCH_GAP_MS);
             }
             if (!cands.length) throw new Error('Kein Kader lesbar. ' + diag.errors.join(' | '));
             let ranked = rankCandidates(cands, 'adjCost');
+            // Ohne Marktcheck ist eine Loesung mit unbekannten Preisen nur scheinbar billig.
+            if (quick) ranked.sort((a, b) => (a.eval.unpriced > 0) - (b.eval.unpriced > 0));
             let marketStats = null;
             // FUT.GG nennt nur die Gesamt-Kosten. Fuer sichere Kaufobergrenzen
             // werden seine Einzelkarten daher immer gegen EAs Markt geprüft.
-            const marketEnabled = s.market || cands.some(c => c.row.source === 'futgg');
+            const marketEnabled = (s.market && !quick) || cands.some(c => c.row.source === 'futgg');
             if (marketEnabled) {
                 const cache = new Map();
                 // Obergrenze fuer die Anzeige: alle verschiedenen fehlenden Karten der pruefbaren Kandidaten.
@@ -19078,7 +19129,7 @@ const HybridSbcEa = (() => {
                 diag.marketStats = marketStats;
                 ranked = rankCandidates(ranked.slice(0, checked), 'liveCost').concat(rest);
             }
-            futbinLast = { ranked: ranked, platform: s.platform, market: marketEnabled, year: year, marketStats: marketStats };
+            futbinLast = { ranked: ranked, platform: s.platform, mode: s.mode, market: marketEnabled, year: year, marketStats: marketStats };
             diag.candidates = ranked.map(c => ({
                 squadId: c.row.squadId, ai: c.row.ai, listRank: c.listRank, listPrice: c.listPrice,
                 cost: c.eval.cost, adjCost: c.adjCost, liveCost: c.liveCost, liveUnknown: c.liveUnknown,
@@ -19108,7 +19159,7 @@ const HybridSbcEa = (() => {
         // "Einfuegen" rechts daneben, darunter eine Meta-Zeile und hoechstens
         // eine Plakette.
         h += '<div class="sbc-opt-head"><span>' + ranked.length + ' Lösungen · ' + (s.platform === 'pc' ? 'PC' : 'Konsole') + '</span>' +
-             '<span class="count">' + (marketActive ? checkedN + ' am EA-Markt geprüft' : 'ohne Marktcheck (+15 % auf Platz 1-' + FUTBIN_SKIP_TOP + ')') + '</span></div>';
+             '<span class="count">' + (marketActive ? checkedN + ' am EA-Markt geprüft' : s.mode === 'schnell' ? 'schnell, Preise geschätzt' : 'ohne Marktcheck (+15 % auf Platz 1-' + FUTBIN_SKIP_TOP + ')') + '</span></div>';
         if (marketStats && marketStats.cheapUnchecked > 0) {
             h += '<div class="sbc-opt-withtip"><div class="sbc-opt-confirm-warn">⚠ ' + marketStats.cheapUnchecked + ' laut futbin billigere Lösung' + (marketStats.cheapUnchecked === 1 ? '' : 'en') + ' ungeprüft</div>' +
                  tipHtml('Laut futbin billiger als die Empfehlung, aber nicht am Markt geprüft (Obergrenze ' + FUTBIN_MARKET_MAX +
@@ -19326,6 +19377,10 @@ const HybridSbcEa = (() => {
         const coins = userCoins();
         const lines = plan.map(p => p.name + ' (' + (p.rating || '?') + '): bis ' + fmtCoins(p.maxPrice) + (p.source === 'futbin' ? ' (futbin-Preis, kein Angebot am Markt)' : '')).join('\n');
         const noLive = plan.filter(p => p.source === 'futbin').length;
+        // Schnell-Zukauf: hier stehen zum ersten Mal Live-Preise - grosse Abweichung nennen, bevor gekauft wird.
+        const liveSum = plan.reduce((a, p) => a + p.planned, 0);
+        const jump = futbinLast.mode === 'schnell' && c.liveCost == null && quickPriceJump(c.adjCost, liveSum)
+            ? 'Live ' + fmtCoins(liveSum) + ' statt geschätzt ' + fmtCoins(c.adjCost) + ' – „Gründlich“ findet vielleicht Günstigeres' : null;
         const frage = plan.length + ' Spieler nach und nach kaufen?\n\n' + lines + '\n\nZusammen höchstens ' + fmtCoins(total) +
                       (coins != null ? ' (Kontostand ' + fmtCoins(coins) + ')' : '') +
                       (noLive ? '\n' + noLive + ' Preis(e) stammen von futbin, weil der Markt gerade kein Angebot zeigt.' : '') +
@@ -19339,7 +19394,7 @@ const HybridSbcEa = (() => {
             okGo = await uiConfirm(ui.futbinResult, {
                 title: plan.length + (plan.length === 1 ? ' Spieler kaufen?' : ' Spieler nach und nach kaufen?'),
                 facts: [['Höchstens', fmtCoins(total)], coins != null ? ['Kontostand', fmtCoins(coins)] : null].filter(Boolean),
-                warns: [noLive ? noLive + (noLive === 1 ? ' Preis stammt' : ' Preise stammen') + ' von futbin – der Markt zeigt gerade kein Angebot' : null].filter(Boolean),
+                warns: [jump, noLive ? noLive + (noLive === 1 ? ' Preis stammt' : ' Preise stammen') + ' von futbin – der Markt zeigt gerade kein Angebot' : null].filter(Boolean),
                 details: { label: 'Spieler', lines: lines.split('\n') },
                 text: 'Ein Kauf alle 3–6 s, Abbruch bei Fehlern. ' + BUY_REPLAN_NOTE,
                 yes: { label: 'Ja, kaufen' }, timeoutMs: 3 * 60 * 1000 }, sameCtx);

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.76.0
+// @version      6.76.1
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.76.0';
+    const VERSION = '6.76.1';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -9117,7 +9117,6 @@
         .sbc-opt-vl-step { padding:var(--pt-space-3); border:none; background:var(--pt-bg-tile); box-shadow:var(--pt-edge); }
         .sbc-opt-vl-stepnum { width:28px; height:36px; border-radius:var(--pt-radius-sm); border:2px solid var(--pt-card-edge); background:var(--pt-card-gold); color:var(--pt-card-ink); box-shadow:var(--pt-shadow-1); font-family:var(--pt-font-display); font-weight:var(--pt-weight-bold); font-size:var(--pt-type-title); box-sizing:border-box; }
         .sbc-opt-vl-step .sbc-opt-vl-check { display:flex; align-items:center; gap:var(--pt-space-2-5); min-height:var(--pt-control-h); }
-        .sbc-opt-vl-check > input { flex:0 0 auto; width:20px; height:20px; margin:0; accent-color:var(--pt-accent); }
         .sbc-opt-vl-profil { font-size:var(--pt-type-label); line-height:1.4; }
         .sbc-opt-vl-log { position:relative; margin:0; padding:var(--pt-space-1-5) 0 var(--pt-space-1-5) var(--pt-space-5); border:none; border-radius:0; background:none; }
         .sbc-opt-vl-log::before { content:''; position:absolute; left:3px; top:0; bottom:0; width:2px; background:var(--pt-border-default); }
@@ -9159,6 +9158,14 @@
         .sbc-opt-feld b { margin-top:var(--pt-space-1); }
         .sbc-opt-feld small { color:var(--pt-fg-muted); }
         .sbc-opt-gt-liste > summary { display:flex; align-items:center; min-height:40px; font-size:var(--pt-type-label); color:var(--pt-fg-muted); cursor:pointer; }
+        /* v6.76.1: Haken sehen aus wie die Schalter (das Element bleibt die Checkbox), Meldungen in voller Breite, Stifte gleich gross */
+        :is(#sbc-opt-panel, #sbc-opt-vorlagen) :is(.sbc-opt-toggle, .sbc-opt-vl-check) > input[type=checkbox] { appearance:none; -webkit-appearance:none; position:relative; box-sizing:border-box; flex:0 0 44px; width:44px; height:24px; min-height:0; margin:0; padding:0; border:none; border-radius:var(--pt-radius-full); background:var(--pt-bg-well); box-shadow:var(--pt-dent); cursor:pointer; transition:background var(--pt-dur-fast) ease; }
+        :is(#sbc-opt-panel, #sbc-opt-vorlagen) :is(.sbc-opt-toggle, .sbc-opt-vl-check) > input[type=checkbox]::after { content:''; position:absolute; top:4px; left:4px; width:16px; height:16px; border-radius:var(--pt-radius-full); background:var(--pt-fill-select); box-shadow:var(--pt-lift-select); transition:transform var(--pt-dur-fast) ease; }
+        :is(#sbc-opt-panel, #sbc-opt-vorlagen) :is(.sbc-opt-toggle, .sbc-opt-vl-check) > input[type=checkbox]:checked { background:var(--pt-accent); }
+        :is(#sbc-opt-panel, #sbc-opt-vorlagen) :is(.sbc-opt-toggle, .sbc-opt-vl-check) > input[type=checkbox]:checked::after { transform:translateX(20px); background:var(--pt-fg-on-accent); }
+        #sbc-opt-panel .sbc-opt-withtip > label.sbc-opt-toggle { display:flex; align-items:center; min-height:40px; gap:var(--pt-space-3); }
+        .sbc-opt-toast { width:max-content; }
+        .sbc-opt-chip.edit { font-size:var(--pt-type-title); }
         /* Karten: Glanz, Schatten, heben sich unter der Maus */
         .sbc-opt-stk:not(.leer) { box-shadow:var(--pt-lift-card); }
         .sbc-opt-stk.leer, .sbc-opt-karten-sum { background:var(--pt-bg-well); }
@@ -9201,7 +9208,7 @@
             .sbc-opt-tilebtn, #sbc-opt-progress .p-fill,
             #sbc-opt-panel input, #sbc-opt-panel select,
             .sbc-opt-details-toggle summary, #sbc-opt-close,
-            .sbc-opt-switch .track, .sbc-opt-switch .track::after,
+            .sbc-opt-switch .track, .sbc-opt-switch .track::after, .sbc-opt-toggle > input::after, .sbc-opt-vl-check > input::after,
             .sbc-opt-flow .step .dot, .sbc-opt-bar-fill, .sbc-opt-tip::before {
                 transition: none;
             }

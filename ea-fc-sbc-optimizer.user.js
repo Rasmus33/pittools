@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.65.3
+// @version      6.66.1
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,13 +65,13 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.65.3';
+    const VERSION = '6.66.1';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
     // dann `node ea-bundle-check.js` laufen lassen, BEVOR man einem Abbruch
     // am Handy hinterherraet.
-    const KNOWN_WEBAPP_BUILD = '11414';
+    const KNOWN_WEBAPP_BUILD = '11502';
     const LOG_PREFIX = '[SBC-Optimizer]';
     // rareflag-Semantik (FUT-Standard):
     //   0 = common, 1 = rare  -> NORMALE Karten ("Gold" im Prioritäts-Sinn)
@@ -148,6 +148,7 @@
             staleSessionRetry: 0,    // Session-Erneuerungen nach 404/475
             oneClickSubmit: null,    // v6.29.7: Punkte-SBC-Abgabe in EAs Ansicht
             sbcSubmitSeen: null,     // v6.65.1: normale SBC-Abgaben ausserhalb von PitTools
+            storageSync: null,       // v6.66.0: letzter Abgleich mit EAs Storage-Liste (entfernt, Zahl bei EA)
             poolHeal: null,          // v6.65.1: verbrauchte Karten nach 404/475 entfernt
             staleWaitRetry: 0,       // Geduld-Nachlagen (v5.11.9, EA verdaut noch)
             throttle: null,          // EA weist ab: Anzahl/letzte Meldung (429/503/512/Failed to fetch)
@@ -333,7 +334,9 @@
         // Gezaehlt wird jetzt an der Request-Schicht (apiGet/apiPut).
         try {
             const arr = STATE.diag.lastErrors;
-            arr.push(String(msg).slice(0, 300));
+            // v6.66.1: mit Uhrzeit - sonst laesst sich nicht sagen, welcher Fehler zu welchem Versuch gehoert.
+            const d = new Date(), z = n => String(n).padStart(2, '0');
+            arr.push(z(d.getDate()) + '.' + z(d.getMonth() + 1) + '. ' + z(d.getHours()) + ':' + z(d.getMinutes()) + ':' + z(d.getSeconds()) + ' ' + String(msg).slice(0, 300));
             if (arr.length > 24) arr.shift();
         } catch (e) {}
     }
@@ -559,6 +562,7 @@
                 harvestItems(json, false);
             } else if (kind === 'storage') {
                 harvestItems(json, true);
+                reconcileStorage(json);
             }
         } catch (e) {
             reportError('handleResponseBody(' + kind + ')', e);
@@ -873,7 +877,7 @@
                         const sample = { m: this.__sbcMethod, p: String(url).replace(/^https?:\/\/[^/]+/, '').slice(0, 120), h: hs, body: body ? String(body).slice(0, 240) : null, t: Date.now(), status: null };
                         const ring = STATE.diag.clientTradeSamples || (STATE.diag.clientTradeSamples = []);
                         ring.push(sample); if (ring.length > 5) ring.shift();
-                        this.addEventListener('loadend', function () { sample.status = this.status; });
+                        this.addEventListener('loadend', function () { sample.status = this.status; onItemsMoved(url, this.status, body); });
                     } catch (e) {}
                 }
                 // v6.30.0: gewonnener Sofortkauf von Hand -> Merkliste (Galerie plant ihn nicht erneut).
@@ -1782,17 +1786,25 @@
         function since(boundary) {
             let used = 0;
             let exact = true;
+            let maybe = 0; // v6.66.0: Zuwachs, der ganz oder teilweise VOR dem Fenster liegt
+            let maybeSince = null;
             for (const e of arr) {
                 if (e.t <= boundary) continue;
-                used += e.inc;
                 // Vergleichspunkt vor der Grenze (oder unbekannt): das Delta
-                // kann Aktivitaet aus dem vorigen Fenster mitzaehlen.
-                if (e.src === 'server' && (e.prevT == null || e.prevT < boundary)) exact = false;
+                // kann Aktivitaet aus dem vorigen Fenster mitzaehlen. v6.66.0:
+                // dann gehoert es NICHT in "used" - live wurden 100 Abgaben aus
+                // fuenf Tagen als "mind. 100/90 in dieser Stunde" gezeigt.
+                if (e.src === 'server' && (e.prevT == null || e.prevT < boundary)) {
+                    exact = false; maybe += e.inc;
+                    if (e.prevT != null && (maybeSince == null || e.prevT < maybeSince)) maybeSince = e.prevT;
+                    continue;
+                }
+                used += e.inc;
             }
             // Fremdgeraete werden nur bei einer Server-Messung sichtbar. Ist
             // seit dem letzten Ereignis keine gelaufen, ist das eine Untergrenze.
             if (!snap || snap.t < lastEventT) exact = false;
-            return { used: used, exact: exact, since: boundary };
+            return { used: used, exact: exact, since: boundary, maybe: maybe, maybeSince: maybeSince };
         }
         return {
             total: snap ? sumOfSets(snap.sets) : null,
@@ -1936,7 +1948,10 @@
             if (!w) return name + ': –';
             return name + ': ' + (w.exact ? '' : 'mind. ') + w.used + '/' + limit;
         }
-        return part('Stunde', u.hour, u.hourLimit) + ' · ' + part('Heute', u.day, u.dayLimit);
+        // Was sich keinem Tag zuordnen laesst, steht extra - ohne es dem Fenster zuzuschlagen.
+        const m = u.day && u.day.maybe ? u.day : null;
+        return part('Stunde', u.hour, u.hourLimit) + ' · ' + part('Heute', u.day, u.dayLimit) +
+            (m ? ' · +' + m.maybe + (m.maybeSince ? ' seit ' + new Date(m.maybeSince).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit' }) : ' älter') : '');
     }
     function extractNodeState(n) {
         return {
@@ -2749,6 +2764,42 @@
                 poolCacheNoteRemoved(players);
             }
         } catch (e) { reportError('removeFromPool', e); }
+    }
+    /**
+     * v6.66.0: Laedt die Web App den Storage neu, ist das EAs VOLLSTAENDIGE
+     * Liste. Bisher kamen daraus nur neue Karten dazu, verschwundene blieben im
+     * Pool (live 26.12.: 81 im Pool, Kader-PUT 475). Jetzt fliegen sie raus -
+     * ohne eigene Anfrage. Unlesbare Antwort: nichts anfassen.
+     */
+    function reconcileStorage(json) {
+        const gone = storageGone(STATE.pool, json);
+        if (!gone || !gone.length) return 0;
+        STATE.diag.storageSync = { at: Date.now(), removed: gone.length, ea: json.itemData.length };
+        removeFromPool(gone);
+        return gone.length;
+    }
+    /**
+     * v6.66.0: Verschiebt die Web App eine Karte zwischen Storage und Verein,
+     * wandert die Herkunft im Pool mit - sonst hielte reconcileStorage eine in
+     * den Verein geholte Karte fuer verbraucht.
+     */
+    function onItemsMoved(url, status, body) {
+        try {
+            const st = parseInt(status, 10);
+            if (!/\/item(\?|$)/.test(String(url)) || !(st >= 200 && st < 300)) return 0;
+            const list = (JSON.parse(String(body)) || {}).itemData;
+            if (!Array.isArray(list)) return 0;
+            let n = 0;
+            for (const it of list) {
+                const p = it && it.id != null && (STATE.poolById.get(it.id) || STATE.poolById.get(String(it.id)));
+                if (!p || (it.pile !== 'club' && it.pile !== 'storage')) continue;
+                const st2 = it.pile === 'storage';
+                if (p.isStorage === st2) continue;
+                STATE.poolById.set(p.id, Object.assign({}, p, { isStorage: st2 })); n++;
+            }
+            if (n) { STATE.pool = Array.from(STATE.poolById.values()); refreshSbcInfoUI(); }
+            return n;
+        } catch (e) { return 0; }
     }
     function harvestItems(json, fromStorage) {
         const items = extractItems(json);
@@ -6199,6 +6250,24 @@
             throw new Error('Kein Ergebnis zum Eintragen.');
         const need = result.players.length;
         let lastErr = null;
+        // Wie oft schon nachgelegt wurde (alte Aufrufer geben true).
+        const tries = (_retried === true) ? 1 : (Number(_retried) || 0);
+        // Die einfachste Ursache eines 404/475: geplante Karten sind schon weg.
+        // Dann hilft kein Nachlegen, nur ein neuer Plan. v6.66.0: geprueft wird
+        // direkt nach der ERSTEN Ablehnung, nicht erst nach allen drei Wegen.
+        let healTried = tries > 0;
+        const stopIfGone = async function (e) {
+            if (healTried || !/\b(404|475)\b/.test(String((e && e.message) || ''))) return;
+            healTried = true;
+            let gone = 0;
+            try { gone = await healStalePool(result.players); } catch (e2) { warn('Karten-Abgleich nicht möglich:', e2.message); }
+            if (!(gone > 0)) return;
+            const err = new Error(gone + (gone === 1 ? ' geplante Karte liegt' : ' geplante Karten liegen') +
+                ' nicht mehr in Verein oder Storage (schon verbraucht). Der Pool ist bereinigt – bitte neu planen' +
+                (batchProgress ? ' — ' + batchProgress.done + ' von ' + batchProgress.total + ' geschafft.' : '.'));
+            err.poolHealed = gone;
+            throw err;
+        };
         // KEIN Vor-Laden der Challenge mehr (war v4.76.0 bis v4.87.0).
         // Es war eine Vermutung: in funktionierenden Laeufen stand ein
         // GET /sbs/challenge/{id} im Log, im gescheiterten nicht. Seither ist
@@ -6213,10 +6282,10 @@
             await submitViaApp(result);
             const c0 = await verifySquadCount(result);
             if (c0 >= need) { STATE.diag.submitVia = 'app'; return { confirmed: c0, via: 'app' }; }
-        } catch (e) { lastErr = e; warn('App-Eintrag meldete Fehler:', e.message); diagError('submitViaApp: ' + (e.message || e)); }
+        } catch (e) { lastErr = e; warn('App-Eintrag meldete Fehler:', e.message); diagError('submitViaApp: ' + (e.message || e)); await stopIfGone(e); }
         // Weg A: HTTP-PUT im exakt mitgeschnittenen App-Format.
         try { await submitViaHttp(result); }
-        catch (e) { lastErr = e; warn('HTTP-Eintrag meldete Fehler:', e.message); diagError('submitViaHttp: ' + (e.message || e)); }
+        catch (e) { lastErr = e; warn('HTTP-Eintrag meldete Fehler:', e.message); diagError('submitViaHttp: ' + (e.message || e)); await stopIfGone(e); }
         // Server fragen: sind die Spieler drin? (unabhängig vom PUT-Status)
         let confirmed = await verifySquadCount(result);
         if (confirmed >= need) { STATE.diag.submitVia = 'http'; return { confirmed: confirmed, via: 'http' }; }
@@ -6233,21 +6302,7 @@
         // Ansicht/der Cache noch auf der alten Instanz steht.
         const msg = String((lastErr && lastErr.message) || '');
         if (/\b(404|475)\b/.test(msg)) {
-            // Wie oft schon nachgelegt wurde (alte Aufrufer geben true).
-            const tries = (_retried === true) ? 1 : (Number(_retried) || 0);
-            // ZUERST die einfachste Ursache: geplante Karten sind schon weg.
-            // Dann hilft kein Nachlegen, nur ein neuer Plan.
-            if (tries === 0) {
-                let gone = 0;
-                try { gone = await healStalePool(result.players); } catch (e) { warn('Storage-Abgleich nicht möglich:', e.message); }
-                if (gone > 0) {
-                    const err = new Error(gone + (gone === 1 ? ' geplante Karte liegt' : ' geplante Karten liegen') +
-                        ' nicht mehr in Verein oder Storage (schon verbraucht). Der Pool ist bereinigt – bitte neu planen' +
-                        (batchProgress ? ' — ' + batchProgress.done + ' von ' + batchProgress.total + ' geschafft.' : '.'));
-                    err.poolHealed = gone;
-                    throw err;
-                }
-            }
+            await stopIfGone(lastErr); // falls erst der letzte Weg 404/475 meldete
             // ERHOLUNG statt Handarbeit: die verbrauchte Instanz gegen die
             // frische desselben Sets tauschen und neu versuchen. Der Tausch
             // passiert nur, wenn GENAU EINE Challenge zur geplanten Signatur
@@ -18889,6 +18944,27 @@ const HybridSbcEa = (() => {
         if (!it) throw new Error('Konzept-Spieler ' + resourceId + ' nicht gefunden');
         return it;
     }
+    /**
+     * v6.66.0: Wie viele Feldplaetze hat die offene SBC? (live 26.12.: eine SBC
+     * mit 5 Spielern, alle Loesungen als "5 statt 11" verworfen.) Reihenfolge:
+     * EAs Vorgaben -> der offene Kader selbst (Bricks zaehlen nicht) ->
+     * erkannte Slot-Zahl -> 11. Pflicht-Slots zaehlen hier noch mit.
+     */
+    function sbcFieldSlotCount(sbc, ctrl) {
+        if (sbc && Array.isArray(sbc.usableSlots) && sbc.usableSlots.length) return sbc.usableSlots.length;
+        try {
+            const squad = ctrl && (ctrl._squad || (ctrl.getSquad && ctrl.getSquad()));
+            const slots = squad && typeof squad.getSlots === 'function' ? squad.getSlots() : null;
+            const field = (slots || []).filter(s => s && typeof s.getIndex === 'function' && s.getIndex() < 11 && typeof s.isBrick === 'function');
+            if (field.length === 11) {
+                const custom = new Set(((sbc && sbc.customBricks) || []).map(b => b.index));
+                const n = field.filter(s => custom.has(s.getIndex()) || !s.isBrick()).length;
+                if (n > 0) return n;
+            }
+        } catch (e) {}
+        const f = Number(sbc && sbc.formationSlots);
+        return f >= 1 && f <= 11 ? f : 11;
+    }
     function slotGeneralPos(s) {
         try { return typeof s.getGeneralPositionName === 'function' ? String(s.getGeneralPositionName()) : null; } catch (e) { return null; }
     }
@@ -19162,7 +19238,7 @@ const HybridSbcEa = (() => {
                     // v5.26.0: Pflicht-Slots (Custom Brick) haben in futbins
                     // Loesung keinen Spieler - 10 statt 11 ist dann korrekt.
                     const bricks = (STATE.sbc.customBricks || []).length;
-                    const needPlayers = Math.max(1, ((STATE.sbc.usableSlots && STATE.sbc.usableSlots.length) || 11) - bricks);
+                    const needPlayers = Math.max(1, sbcFieldSlotCount(STATE.sbc, findSbcController()) - bricks);
                     if (!squad || squad.players.length < needPlayers) throw new Error('Kader nicht lesbar (' + (squad ? squad.players.length : 0) + ' Spieler, erwartet ' + needPlayers + ')');
                     const owned = matchOwned(squad.players, STATE.pool, locked, { sbcRules: true });
                     const ev = evaluateSolution(squad.players, owned, s.platform);
@@ -23240,11 +23316,14 @@ const HybridSbcEa = (() => {
         const book = persona ? galleryTokenBookLoad(persona) : null;
         if (!book || !Number.isFinite(book.balance)) { if (!card.hidden) card.hidden = true; return; }
         const fmt = ms => new Date(ms).toLocaleString('de-DE', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
-        const evs = (book.events || []).slice(-6).reverse();
+        // v6.66.1: offene Zuwaechse, die aelter als 7 Tage sind, stehen zugeklappt am Ende.
+        const stale = ev => ev.status === 'open' && ev.at < Date.now() - 7 * 86400000;
+        const evs = (book.events || []).slice(-6).filter(ev => !stale(ev)).reverse();
+        const old = (book.events || []).filter(stale).slice(-12).reverse();
         let h = '<div class="sbc-opt-head"><span>' + escapeHtml(book.label || 'Galerie-Tokens') +
                 tipHtml('Mitgeschrieben seit ' + fmt(book.since || book.at) + '. Nach einer Bewertung im Spiel die Web App einmal neu laden – PitTools erkennt die neue Note am Zuwachs.', 'Galerie-Tokens') +
                 '</span><span class="count"><b>' + book.balance.toLocaleString('de-DE') + '</b></span></div>';
-        evs.forEach(ev => {
+        const row = ev => {
             const head = (ev.delta > 0 ? '+' : '') + ev.delta + ' Tokens · ' + fmt(ev.at);
             const who = a => escapeHtml(a.name) + ' ' + (a.from || '?') + ' → ' + a.to;
             if (ev.status === 'spent') { h += '<div class="sbc-opt-muted">' + head + ' (ausgegeben)</div>'; return; }
@@ -23258,7 +23337,14 @@ const HybridSbcEa = (() => {
                 h += '<button type="button" class="sbc-opt-chip" data-gt-ev="' + escapeHtml(ev.id) + '" data-gt-picks="' + escapeHtml(p.map(c => c.id + ':' + c.to).join(',')) + '">' + p.map(who).join(' + ') + '</button>';
             });
             h += '<button type="button" class="sbc-opt-chip" data-gt-ev="' + escapeHtml(ev.id) + '" data-gt-picks="">keine Galerie</button></div>';
-        });
+        };
+        evs.forEach(row);
+        if (old.length) {
+            const was = card.querySelector('details');
+            h += '<details class="sbc-opt-details-toggle"' + (was && was.open ? ' open=""' : '') + '><summary>Ältere offene Zuwächse (' + old.length + ')</summary>';
+            old.forEach(row);
+            h += '</details>';
+        }
         if (card.innerHTML !== h) card.innerHTML = h;
         if (card.hidden) card.hidden = false;
     }
@@ -23278,7 +23364,7 @@ const HybridSbcEa = (() => {
     function kiGalleryHtml(book, expect, catalog, bought, chances) {
         const parts = [];
         if (book && Number.isFinite(book.balance)) {
-            const open = (book.events || []).filter(e => e.status === 'open').length;
+            const open = (book.events || []).filter(e => e.status === 'open' && !(e.at < Date.now() - 7 * 86400000)).length;
             parts.push('<div>Galerie-Tokens: <b>' + book.balance.toLocaleString('de-DE') + '</b>' + (open ? ' · <b>' + open + '</b> Zuwachs offen (Galerie-Reiter)' : '') + '</div>');
         } else parts.push('<div>Galerie-Tokens: noch nicht gelesen</div>');
         const names = {};
@@ -24501,6 +24587,16 @@ const HybridSbcEa = (() => {
         { id: 'gebote_mitschnitt', title: 'Gebots-Helfer: Mitschnitt der Handgebote', purpose: 'Welche Parameter schickt EAs Gold-Suche, welche bidState-/tradeState-Werte kommen zurück, wie sehen Transferziele aus und mit welchem Endpunkt entfernt EA einen Eintrag? Nur Speicher, keine Anfrage.', requests: 0 }
     ];
     function liveChecksLoad() { try { const a = JSON.parse(localStorage.getItem(LIVE_CHECKS_KEY) || '[]'); return Array.isArray(a) ? a : []; } catch (e) { return []; } }
+    /** v6.66.1: In den Report nur Pruefungen der letzten 7 Tage (gespeichert bleiben alle, die KI liest sie weiter). */
+    function liveChecksForReport(list, now) {
+        return (list || []).filter(r => r && r.at > now - 7 * 86400000);
+    }
+    /** v6.66.1: Token-Buch im Report - 15 Ereignisse, Kandidaten nur bei offenen der letzten 7 Tage. */
+    function galleryTokensForReport(book, now) {
+        if (!book) return null;
+        return Object.assign({}, book, { events: (book.events || []).slice(-15).map(e => (e.status === 'open' && e.at > now - 7 * 86400000) ? e
+            : { id: e.id, delta: e.delta, status: e.status, reason: e.reason, assigned: e.assigned }) });
+    }
     function liveChecksStore(rec) {
         try {
             let s = JSON.stringify(rec);
@@ -26415,6 +26511,7 @@ const HybridSbcEa = (() => {
             oneClickSubmit: STATE.diag.oneClickSubmit || null,
             sbcSubmitSeen: STATE.diag.sbcSubmitSeen || null,
             poolHeal: STATE.diag.poolHeal || null,
+            storageSync: STATE.diag.storageSync || null,
             staleWaitRetry: STATE.diag.staleWaitRetry || 0,
             // Drosselung durch EA - erklaert 475/404 beim Eintragen.
             throttle: STATE.diag.throttle || null,
@@ -26571,7 +26668,7 @@ const HybridSbcEa = (() => {
                     // Die acht "✕" der Kosten-Tabelle sagen nichts und standen
                     // in jedem Report - raus, damit er kopierbar bleibt.
                     visibleButtons: buttonDump.filter(b =>
-                        String(b.txt || '').trim() !== '✕').slice(0, 20),
+                        String(b.txt || '').trim() !== '✕' && !/sbc-opt-(tip|chip)\b/.test(String(b.cls || ''))).slice(0, 20),
                     viewport: { w: window.innerWidth, h: window.innerHeight,
                                 dpr: window.devicePixelRatio || 1 },
                     fabVisible: !!(ui.fab && !ui.fab.classList.contains('sbc-opt-hidden')),
@@ -26680,7 +26777,7 @@ const HybridSbcEa = (() => {
             // Futbin-Loesungssuche (v5.16.0): Bruecke, URL, Kandidaten mit
             // Kosten, Marktabfragen, Fehler, eingefuegte Loesung.
             hybridSbc: STATE.diag.hybridSbc || null,
-            futbin: STATE.diag.futbin, futbinBuyRefresh: STATE.diag.futbinBuyRefresh || null, gallery: STATE.diag.gallery || null, galleryEaCollect: STATE.diag.galleryEaCollect || null, gauntlet: STATE.diag.gauntlet || null, clubView: STATE.diag.clubView || null, batchSpare: STATE.diag.batchSpare || null, mcp: STATE.diag.mcp || null, relay: STATE.diag.relay || null, liveChecks: liveChecksLoad(), buyLedger: (function () { try { return buyLedgerLoad().slice(-50); } catch (e) { return null; } })(), protokoll: (function () { try { return ptLogAdd(ptLogLoad(), null, Date.now(), PT_LOG_MAX).slice(-50); } catch (e) { return null; } })(), marketBudget: (function () { try { return marketGuardSnapshot(marketGuardLoad(), Date.now()); } catch (e) { return null; } })(), points: STATE.diag.points || null, pointsBuy: STATE.diag.pointsBuy || null, scoreBuy: STATE.diag.scoreBuy || null, galleryTokens: (function () { try { const p = ownPersonaId(); return p ? galleryTokenBookLoad(p) : null; } catch (e) { return null; } })(), galleryCheck: STATE.diag.galleryCheck || null, gallerySell: STATE.diag.gallerySell || null, tradepileSell: STATE.diag.tradepileSell || null, clientTradeSamples: STATE.diag.clientTradeSamples || null, handBuys: STATE.diag.handBuys || null, bidHelper: (function () { try { return bidHelperReport(STATE.diag.bidCapture, STATE.diag.bidRuns); } catch (e) { return null; } })(), bidSbc: (function () { try { const b = STATE.diag.bidSbc; if (!b) return null; const pl = STATE.batch; return Object.assign({}, b, { done: pl && pl.bidOnly && pl.bidStamp === b.stamp ? (pl.usedChallengeIds || []).length : null }); } catch (e) { return null; } })(),
+            futbin: STATE.diag.futbin, futbinBuyRefresh: STATE.diag.futbinBuyRefresh || null, gallery: STATE.diag.gallery || null, galleryEaCollect: STATE.diag.galleryEaCollect || null, gauntlet: STATE.diag.gauntlet || null, clubView: STATE.diag.clubView || null, batchSpare: STATE.diag.batchSpare || null, mcp: STATE.diag.mcp || null, relay: STATE.diag.relay || null, liveChecks: liveChecksForReport(liveChecksLoad(), Date.now()), buyLedger: (function () { try { return buyLedgerLoad().slice(-50); } catch (e) { return null; } })(), protokoll: (function () { try { return ptLogAdd(ptLogLoad(), null, Date.now(), PT_LOG_MAX).slice(-50); } catch (e) { return null; } })(), marketBudget: (function () { try { return marketGuardSnapshot(marketGuardLoad(), Date.now()); } catch (e) { return null; } })(), points: STATE.diag.points || null, pointsBuy: STATE.diag.pointsBuy || null, scoreBuy: STATE.diag.scoreBuy || null, galleryTokens: (function () { try { const p = ownPersonaId(); return p ? galleryTokensForReport(galleryTokenBookLoad(p), Date.now()) : null; } catch (e) { return null; } })(), galleryCheck: STATE.diag.galleryCheck || null, gallerySell: STATE.diag.gallerySell || null, tradepileSell: STATE.diag.tradepileSell || null, clientTradeSamples: STATE.diag.clientTradeSamples || null, handBuys: STATE.diag.handBuys || null, bidHelper: (function () { try { return bidHelperReport(STATE.diag.bidCapture, STATE.diag.bidRuns); } catch (e) { return null; } })(), bidSbc: (function () { try { const b = STATE.diag.bidSbc; if (!b) return null; const pl = STATE.batch; return Object.assign({}, b, { done: pl && pl.bidOnly && pl.bidStamp === b.stamp ? (pl.usedChallengeIds || []).length : null }); } catch (e) { return null; } })(),
             futbinBuy: STATE.diag.futbinBuy || null,
             futbinBuyPlan: STATE.diag.futbinBuyPlan || null,
             marketUrls: STATE.diag.marketUrls,

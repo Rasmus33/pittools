@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.77.0
+// @version      6.77.1
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.77.0';
+    const VERSION = '6.77.1';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -23127,40 +23127,67 @@ const HybridSbcEa = (() => {
         if (pointsBusy || STATE.packOpenBusy || bidHelperBusy) return 'Gerade läuft etwas anderes – danach noch einmal tippen.';
         return bidOtherRunBusy();
     }
+    // v6.77.1 (Report 27.12.): EA laesst bei sbs/setId/{id}/challenges nur etwa EINE Anfrage je Sekunde zu - nach jeder 200
+    // wurde alles unter 0,9 s mit 426/512/521 abgewiesen, ab gut 1,0 s kam wieder eine durch. Nicht schneller stellen.
+    const BRONZE_PACE = { read: [1500, 2200], start: [1300, 2000], submit: [1900, 3000], search: 700, wait: [4000, 10000, 25000], maxHits: 10 };
+    /** EA bremst (nicht: lehnt ab). 521/503 kommen vom vorgeschalteten Server, die Anfrage kam gar nicht an. */
+    function bronzeThrottled(status) { return isRateLimit(status) || status === 521 || status === 503; }
+    /** Eine EA-Anfrage; bremst EA, wird gewartet und DIESELBE Anfrage wiederholt (hoechstens dreimal, je Lauf maxHits). */
+    async function bronzeCall(fn, what, diag, say, stop) {
+        for (let k = 0; ; k++) {
+            const r = await fn(), status = r && r.status;
+            if (!bronzeThrottled(status)) return r;
+            const hits = diag.throttled = diag.throttled || [];
+            hits.push({ what: what, status: status, at: Date.now() - (diag.at || 0) });
+            if (k >= BRONZE_PACE.wait.length || hits.length >= BRONZE_PACE.maxHits || (stop && stop())) return r;
+            say('EA bremst – weiter in ' + Math.round(BRONZE_PACE.wait[k] / 1000) + ' s …');
+            await sleep(BRONZE_PACE.wait[k]);
+            if (stop && stop()) return r;
+        }
+    }
     function bronzeFailText(status) {
         if (isSessionExpired(status)) return 'EA-Sitzung abgelaufen – im Spiel einmal navigieren, dann neu starten.';
-        if (isRateLimit(status)) return 'EA bremst gerade – in ein paar Minuten noch einmal.';
+        if (bronzeThrottled(status)) return 'EA bremst gerade – in ein paar Minuten noch einmal.';
         return 'EA lehnt ab (HTTP ' + (status != null ? status : '?') + ').';
     }
     /** Pruefen und planen: Hub lesen, Challenges je Set, je Challenge die niedrigste zulaessige Bronze-Karte. Gibt nichts ab. */
     async function bronzePlan(diag, say) {
         const S = window.services.SBC, P = window.PileSearchType || {};
-        const fail = (what, r) => { const e = new Error(what + ': ' + bronzeFailText(r && r.status)); e.stop = isSessionExpired(r && r.status) || isRateLimit(r && r.status); return e; };
+        const fail = (what, status) => new Error(what + ': ' + bronzeFailText(status));
         say('EAs SBC-Liste wird gelesen …');
-        const hub = await obsPromise(S.requestSets());
-        if (!hub || !hub.success) throw fail('SBC-Liste', hub);
+        const hub = await bronzeCall(() => obsPromise(S.requestSets()), 'liste', diag, say);
+        if (!hub || !hub.success) throw fail('SBC-Liste', hub && hub.status);
         const sets = (S.currentSetsData().sets || []).filter(s => s && Number(s.scoreRequirement) > 0);
-        const plan = { jobs: [], started: 0, forever: [], unread: [], noCard: [] };
+        const plan = { jobs: [], started: 0, forever: [], unread: [], noCard: [], later: 0 };
         const todo = [];
         sets.forEach(s => {
             const st = BronzeCore.state(bronzeSetView(s));
             if (st === 'offen' || st === 'unklar') todo.push(s); else if (st === 'angefangen') plan.started++; else if (st === 'ewig') plan.forever.push(s.name);
         });
-        diag.sets = sets.length; diag.toCheck = todo.length;
+        todo.sort((a, b) => (Number(a.endTime) || 0) - (Number(b.endTime) || 0)); // was zuerst ablaeuft, zuerst - falls EA mittendrin dichtmacht
+        diag.sets = sets.length; diag.toCheck = todo.length; diag.read = 0;
         try { diag.packsWaiting = S.getCompensationRewards().length; } catch (e) {}
         const open = [];
+        let asked = hub.status !== 304; // 304 = aus EAs Speicher (5 min), keine echte Anfrage
         for (let i = 0; i < todo.length; i++) {
-            const set = todo[i];
-            say('Punkte-SBC ' + (i + 1) + ' von ' + todo.length + ' wird geprüft …', i, todo.length);
-            const cached = set.getChallenges().length > 0;
-            const r = await obsPromise(S.requestChallengesForSet(set));
-            if (!r || !r.success) { const e = fail(set.name, r); if (e.stop) throw e; plan.unread.push(set.name); continue; }
+            const set = todo[i], left = Math.ceil((todo.length - i) * 2.2 / 5) * 5;
+            const tell = t => say(t, i, todo.length);
+            tell('Punkte-SBC ' + (i + 1) + ' von ' + todo.length + ' wird geprüft … noch etwa ' + left + ' s');
+            if (asked) await sleep(randomBetween(BRONZE_PACE.read[0], BRONZE_PACE.read[1]));
+            let r = null;
+            try { r = await bronzeCall(() => obsPromise(S.requestChallengesForSet(set)), 'set ' + set.id, diag, tell); } catch (e) { r = { success: false, status: null }; }
+            asked = r && r.status !== 304;
+            if (!r || !r.success) {
+                if (isSessionExpired(r && r.status)) throw fail(set.name, r.status);
+                if (bronzeThrottled(r && r.status)) { plan.later += todo.length - i; break; } // mit dem Gelesenen weitermachen
+                plan.unread.push(set.name); continue;
+            }
+            diag.read++;
             // EAs Client frischt submittedScore an schon bekannten Challenges nicht auf (Bundle 11502, update()): die Antwort zaehlt mit.
             const seen = new Map(((r.data && r.data.challenges) || []).map(c => [c.id, Number(c.submittedScore) || 0]));
             const o = BronzeCore.openOf(bronzeSetView(set)).filter(c => !(seen.get(c.id) > 0));
             if (!o.length) plan.started++;
             o.forEach(c => open.push({ set: set, ch: set.getChallenge(c.id), label: set.name + (c.name && c.name !== set.name ? ' › ' + c.name : '') }));
-            if (!cached && i + 1 < todo.length) await sleep(randomBetween(350, 700));
         }
         diag.open = open.length;
         // Nur Karten aus dem (evo- und leihfreien) Pool; EAs Suche sagt, welche davon die Challenge zulaesst.
@@ -23169,13 +23196,43 @@ const HybridSbcEa = (() => {
         const storageToo = Array.from(bronze.values()).some(p => p.isStorage);
         diag.bronze = bronze.size;
         const bySig = new Map(), skipped = diag.skipped = { locked: 0, favourite: 0, squad: 0 };
-        for (let i = 0; i < open.length && bronze.size; i++) {
-            const o = open[i], sig = bronzeSignature(o.ch), key = sig == null ? 'ch:' + o.ch.id : sig;
+        let searched = false, streak = 0;
+        const search = async (ch, pile, tell) => {
+            const r = await bronzeCall(async () => {
+                if (searched) await sleep(BRONZE_PACE.search);
+                searched = true;
+                try { return { items: await pointsFetchPile(ch.id, pile, null, BronzeCore.enough) }; }
+                catch (e) { const m = /HTTP (\d+)/.exec(String(e && e.message || e)); return { status: m ? Number(m[1]) : null, error: true }; }
+            }, 'suche ' + ch.id, diag, tell);
+            if (!r.error) return r.items;
+            const e = new Error('Suche'); e.status = r.status; throw e;
+        };
+        // Schon gestartete zuerst: EAs Oberflaeche sucht nur in gestarteten Challenges, gleiche Vorgaben teilen sich die Suche.
+        const order = open.slice().sort((x, y) => (x.ch.hasNotStarted() ? 1 : 0) - (y.ch.hasNotStarted() ? 1 : 0));
+        for (let i = 0; i < order.length && bronze.size; i++) {
+            const o = order[i], sig = bronzeSignature(o.ch), key = sig == null ? 'ch:' + o.ch.id : sig;
             if (!bySig.has(key)) {
-                say('Zulässige Bronze-Karten werden gesucht … ' + (i + 1) + ' von ' + open.length, i, open.length);
-                if (bySig.size) await sleep(400);
-                let items = await pointsFetchPile(o.ch.id, P.CLUB, null, BronzeCore.enough);
-                if (storageToo) { await sleep(400); items = items.concat(await pointsFetchPile(o.ch.id, P.STORAGE, null, BronzeCore.enough)); }
+                const tell = t => say(t, i, order.length);
+                tell('Zulässige Bronze-Karten werden gesucht … ' + (i + 1) + ' von ' + order.length);
+                const both = async () => { const a = await search(o.ch, P.CLUB, tell); return storageToo ? a.concat(await search(o.ch, P.STORAGE, tell)) : a; };
+                let items = null, bad = null;
+                try { items = await both(); } catch (e) { bad = e; }
+                if (bad && !bronzeThrottled(bad.status) && !isSessionExpired(bad.status) && o.ch.hasNotStarted()) {
+                    // Wie ein Tipp auf die Kachel: EA startet die Challenge, abgegeben wird dabei nichts.
+                    (diag.startedForSearch = diag.startedForSearch || []).push({ id: o.ch.id, status: bad.status });
+                    try {
+                        const st = await bronzeCall(() => obsPromise(S.initiateOneClickChallenge(o.ch)), 'start ' + o.ch.id, diag, tell);
+                        if (st && st.success) { await sleep(randomBetween(BRONZE_PACE.start[0], BRONZE_PACE.start[1])); items = await both(); bad = null; } else bad.status = st && st.status;
+                    } catch (e) { bad = e; }
+                }
+                if (bad) {
+                    if (isSessionExpired(bad.status)) throw fail(o.label, bad.status);
+                    (diag.searchErrors = diag.searchErrors || []).push({ id: o.ch.id, status: bad.status == null ? null : bad.status });
+                    const brake = bronzeThrottled(bad.status);
+                    if (brake || ++streak >= 3) { order.slice(i).forEach(x => { x.skip = true; if (brake) plan.later++; else plan.unread.push(x.label); }); break; }
+                    o.skip = true; plan.unread.push(o.label); continue;
+                }
+                streak = 0;
                 bySig.set(key, items.filter(it => {
                     const p = it && bronze.get(String(it.id));
                     if (!p) return false;
@@ -23189,33 +23246,38 @@ const HybridSbcEa = (() => {
             o.cards = bySig.get(key);
         }
         diag.searches = bySig.size;
-        BronzeCore.assign(open).forEach(a => { if (a.card) plan.jobs.push({ set: a.job.set, ch: a.job.ch, label: a.job.label, card: a.card }); else plan.noCard.push(a.job.label); });
+        BronzeCore.assign(open.filter(o => !o.skip)).forEach(a => { if (a.card) plan.jobs.push({ set: a.job.set, ch: a.job.ch, label: a.job.label, card: a.card }); else plan.noCard.push(a.job.label); });
         return plan;
     }
-    /** Abgeben: je Challenge starten (falls noetig) und GENAU EINE Karte. Nie ein zweiter Versuch fuer dieselbe Challenge. */
+    /**
+     * Abgeben: je Challenge starten (falls noetig) und GENAU EINE Karte. Bremst EA, wird dieselbe Karte an dieselbe Challenge
+     * wiederholt - eine Karte kann nur einmal weg sein. Kommt keine Antwort, gibt es keinen zweiten Versuch.
+     */
     async function bronzeSubmitAll(jobs, persona, diag) {
         const S = window.services.SBC, out = { ok: [], bad: [], stopped: null };
         const steps = diag.run = [];
+        if (diag.throttled) { diag.throttledPlan = diag.throttled; diag.throttled = []; } // die Abgabe hat ihr eigenes Warte-Budget
         let streak = 0;
         for (let i = 0; i < jobs.length; i++) {
             const j = jobs[i], step = { sbc: j.label, id: j.ch.id, card: j.card.rating };
-            if (i > 0) await sleep(randomBetween(1200, 2400));
+            if (i > 0) await sleep(randomBetween(BRONZE_PACE.submit[0], BRONZE_PACE.submit[1]));
             if (ptRunStopWanted()) { out.stopped = 'Auf Wunsch gestoppt.'; break; }
             if (ownPersonaId() !== persona) { out.stopped = 'Anderer Account – gestoppt.'; break; }
             steps.push(step);
             if (Number(j.ch.submittedScore) > 0 || !STATE.poolById.has(j.card.id)) { step.skip = 'inzwischen erledigt'; continue; }
             showProgress(i + 1, jobs.length, j.label + ': ' + j.card.name + ' (' + j.card.rating + ')', '', 'Punkte-SBC');
+            const tell = t => showProgress(i + 1, jobs.length, j.label + ': ' + t, '', 'Punkte-SBC');
             let status = null, sent = false;
             try {
                 let r = null;
                 if (j.ch.hasNotStarted()) {
-                    r = await obsPromise(S.initiateOneClickChallenge(j.ch));
+                    r = await bronzeCall(() => obsPromise(S.initiateOneClickChallenge(j.ch)), 'start ' + j.ch.id, diag, tell, ptRunStopWanted);
                     step.start = status = r && r.status;
-                    if (r && r.success) await sleep(randomBetween(300, 700));
+                    if (r && r.success) await sleep(randomBetween(BRONZE_PACE.start[0], BRONZE_PACE.start[1]));
                 }
                 if (!r || r.success) {
                     sent = true;
-                    r = await obsPromise(S.submitOneClickChallenge(j.ch, j.set, [Number(j.card.id)]));
+                    r = await bronzeCall(() => obsPromise(S.submitOneClickChallenge(j.ch, j.set, [Number(j.card.id)])), 'abgabe ' + j.ch.id, diag, tell, ptRunStopWanted);
                     step.submit = status = r && r.status;
                     step.score = r && r.data ? r.data.submittedScore : null;
                 }
@@ -23226,7 +23288,8 @@ const HybridSbcEa = (() => {
                 out.bad.push(j); out.stopped = 'Keine Antwort von EA bei „' + j.label + '“ – dort im Spiel nachsehen.'; break;
             }
             out.bad.push(j); streak++;
-            if (isSessionExpired(status) || isRateLimit(status) || streak >= 2) { out.stopped = bronzeFailText(status); break; }
+            if (sent && !(status > 0)) { out.stopped = 'Keine Antwort von EA bei „' + j.label + '“ – dort im Spiel nachsehen.'; break; }
+            if (isSessionExpired(status) || bronzeThrottled(status) || streak >= 2) { out.stopped = bronzeFailText(status); break; }
         }
         return out;
     }
@@ -23238,6 +23301,7 @@ const HybridSbcEa = (() => {
         const line = t => '<div class="sbc-opt-dim">' + escapeHtml(t) + '</div>';
         return (plan.noCard.length ? '<div class="sbc-opt-warn">⚠ Keine passende Bronze-Karte: ' + escapeHtml(plan.noCard.join(', ')) + '</div>' : '') +
             (plan.unread.length ? '<div class="sbc-opt-warn">⚠ Nicht lesbar: ' + escapeHtml(plan.unread.join(', ')) + '</div>' : '') +
+            (plan.later ? '<div class="sbc-opt-warn">⚠ EA bremst: ' + plan.later + (plan.later === 1 ? ' SBC' : ' SBCs') + ' noch nicht geprüft – in ein paar Minuten noch einmal tippen.</div>' : '') +
             (plan.started ? line('Schon angefangen: ' + plan.started + (plan.started === 1 ? ' SBC' : ' SBCs')) : '') +
             (plan.forever.length ? line('Läuft nie ab, also kein Pack: ' + plan.forever.join(', ')) : '') +
             (diag.packsWaiting ? line('Aus abgelaufenen SBCs warten Belohnungen – EAs SBC-Bereich öffnen.') : '');
@@ -23254,8 +23318,8 @@ const HybridSbcEa = (() => {
         try {
             const plan = await bronzePlan(diag, (t, k, n) => show(n ? progressHtml(t, k, n) : '<div class="sbc-opt-dim">' + escapeHtml(t) + '</div>'));
             const n = plan.jobs.length, notes = bronzeNotesHtml(plan, diag);
-            diag.plan = { jobs: n, started: plan.started, forever: plan.forever, unread: plan.unread, noCard: plan.noCard };
-            if (!n) { show('<div class="sbc-opt-dim">' + (plan.noCard.length || plan.unread.length ? 'Nichts abzugeben.' : 'In jeder laufenden Punkte-SBC liegt schon eine Karte.') + '</div>' + notes); return; }
+            diag.plan = { jobs: n, started: plan.started, forever: plan.forever, unread: plan.unread, noCard: plan.noCard, later: plan.later };
+            if (!n) { show('<div class="sbc-opt-dim">' + (plan.noCard.length || plan.unread.length || plan.later ? 'Nichts abzugeben.' : 'In jeder laufenden Punkte-SBC liegt schon eine Karte.') + '</div>' + notes); return; }
             const sbcs = n === 1 ? '1 Punkte-SBC' : n + ' Punkte-SBCs';
             show('<div class="sbc-opt-head"><span>Noch ohne Karte</span><span class="count">' + n + '</span></div>' + bronzeRowsHtml(plan.jobs) + notes);
             const unt = plan.jobs.filter(j => j.card.untradeable).length;

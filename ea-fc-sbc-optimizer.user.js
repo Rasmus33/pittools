@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.66.1
+// @version      6.67.0
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.66.1';
+    const VERSION = '6.67.0';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -6626,96 +6626,25 @@
         // Variablen wirken nur, wo sie benutzt werden - EAs Oberflaeche
         // aendert sich dadurch nicht.
         const css = `
+        /* v6.67.0: EIN Token-Block (vorher Grundblock plus Ueberschreibung der
+           neuen Oberflaeche). Graphit, Papier = Hauptaktion, Volt = aktiv,
+           Bernstein = pruefen, Rot = Fehler/unumkehrbar. */
         :root {
             /* v6.0.0: vier Ebenen - Primitive, Semantik, Skalen, Komponente.
                Komponenten lesen NUR Semantik/Skalen/Komponente, nie Primitive.
                Backticks sind hier tabu: das CSS steckt in einem Template-Literal. */
             /* ---------- 1 · PRIMITIVE ---------- */
-            --pt-ink-950: #070B10;
-            --pt-ink-900: #0C1219;
-            --pt-ink-850: #111922;
-            --pt-ink-800: #17212C;
-            --pt-ink-750: #1D2936;
-            --pt-ink-700: #263444;
-            --pt-ink-600: #324357;
-            --pt-ink-500: #4A5E76;
-            --pt-ink-400: #7B8FA6;
-            --pt-ink-300: #9DAFC2;
-            --pt-ink-200: #C6D2DE;
-            --pt-ink-100: #E9EFF5;
-
-            --pt-teal-300: #6FF3D8;
-            --pt-teal-400: #00E0B8;
-            --pt-teal-500: #00BF9C;
-            --pt-teal-950: #00140F;
-
-            --pt-blue-300: #8CC2FF;
-            --pt-blue-400: #4C9AFF;
-            --pt-blue-600: #1F5FBF;
-            --pt-blue-500: #2B6FD1;
-
-            --pt-violet-300: #C4B5FF;
-            --pt-violet-400: #8B6EF0;
-            --pt-violet-500: #7C5CE6;
-
-            --pt-red-300: #FF9B9B;
-            --pt-red-400: #FF7A7A;
-            --pt-red-500: #DA3E44;
-            --pt-red-600: #CF3339;
-
-            --pt-amber-300: #FFD978;
-            --pt-amber-400: #FFC53D;
-
-            --pt-white: #FFFFFF;
 
             /* ---------- 2 · SEMANTIK ---------- */
             /* Flaechen, von tief nach hoch */
-            --pt-bg-sunken: var(--pt-ink-950);        /* Eingabefeld, Vertiefung */
-            --pt-bg-base: var(--pt-ink-900);          /* Panel, Fenster */
-            --pt-bg-glass: rgb(12 18 25 / .88);       /* Panel mit backdrop-filter */
-            --pt-bg-surface: var(--pt-ink-850);       /* Karte IM Panel */
-            --pt-bg-raised: var(--pt-ink-800);        /* Knopf ghost, aktives Segment */
-            --pt-bg-raised-hover: var(--pt-ink-750);
-            --pt-bg-scrim: rgb(3 6 10 / .64);         /* hinter Vollbild-Dialogen */
 
             /* Text */
-            --pt-fg-default: var(--pt-ink-100);
-            --pt-fg-secondary: var(--pt-ink-200);
-            --pt-fg-muted: var(--pt-ink-300);         /* Beschriftung */
-            --pt-fg-subtle: var(--pt-ink-400);        /* Nebeninfo, min. 4.5:1 auf surface */
-            --pt-fg-on-accent: var(--pt-teal-950);
-            --pt-fg-on-solid: var(--pt-white);        /* auf plan/danger/info-Flaechen */
 
             /* Linien */
-            --pt-border-subtle: rgb(255 255 255 / .06);
-            --pt-border-default: var(--pt-ink-700);
-            --pt-border-strong: var(--pt-ink-600);
 
             /* Marke: Akzent nur fuer Hauptaktion, Kennzahl, Fokus */
-            --pt-accent: var(--pt-teal-400);
-            --pt-accent-hover: var(--pt-teal-300);
-            --pt-accent-press: var(--pt-teal-500);
-            --pt-accent-soft: rgb(0 224 184 / .12);
-            --pt-accent-border: rgb(0 224 184 / .36);
 
             /* Bedeutungen */
-            --pt-info: var(--pt-blue-600);            /* Vorlagen, Storage */
-            --pt-info-hover: var(--pt-blue-500);
-            --pt-info-fg: var(--pt-blue-300);
-            --pt-info-soft: rgb(76 154 255 / .14);
-            --pt-info-border: rgb(76 154 255 / .3);
-            --pt-plan: var(--pt-violet-500);          /* Planen / Vorschau */
-            --pt-plan-hover: var(--pt-violet-400);
-            --pt-plan-fg: var(--pt-violet-300);
-            --pt-plan-soft: rgb(124 92 230 / .16);
-            --pt-danger: var(--pt-red-600);           /* unumkehrbar: abgeben, verwerten */
-            --pt-danger-hover: var(--pt-red-500);
-            --pt-danger-fg: var(--pt-red-400);
-            --pt-danger-soft: rgb(255 122 122 / .12);
-            --pt-danger-border: rgb(255 122 122 / .36);
-            --pt-warning-fg: var(--pt-amber-400);
-            --pt-warning-soft: rgb(255 197 61 / .12);
-            --pt-warning-border: rgb(255 197 61 / .36);
             --pt-gain-fg: var(--pt-accent);
             --pt-loss-fg: var(--pt-danger-fg);
 
@@ -6740,39 +6669,16 @@
 
             --pt-radius-xs: 4px;
             --pt-radius-sm: 8px;
-            --pt-radius-md: 12px;
             --pt-radius-lg: 16px;
-            --pt-radius-xl: 22px;
             --pt-radius-full: 999px;
-
-            --pt-font-sans: 'Geist', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
-            --pt-font-mono: 'Geist Mono', ui-monospace, 'SF Mono', Menlo, Consolas, monospace;
             --pt-text-2xs: 10px;
-            --pt-text-xs: 11px;
             --pt-text-sm: 12px;
-            --pt-text-md: 13px;
-            --pt-text-lg: 15px;
             --pt-text-xl: 18px;
-            --pt-text-2xl: 22px;
-            --pt-text-3xl: 30px;
             --pt-weight-regular: 400;
-            --pt-weight-medium: 500;
             --pt-weight-semibold: 600;
-            --pt-weight-bold: 700;
             --pt-leading-tight: 1.2;
             --pt-leading-normal: 1.45;
             --pt-tracking-caps: .08em;
-
-            --pt-shadow-1: 0 1px 2px rgb(0 0 0 / .4);
-            --pt-shadow-2: 0 4px 12px rgb(0 0 0 / .35), 0 1px 3px rgb(0 0 0 / .3);
-            --pt-shadow-3: 0 24px 64px rgb(0 0 0 / .55), 0 8px 20px rgb(0 0 0 / .35);
-            --pt-highlight: inset 0 1px 0 rgb(255 255 255 / .05);
-            --pt-glow-accent: 0 8px 24px rgb(0 224 184 / .22);
-            --pt-blur-glass: 16px;
-
-            --pt-dur-fast: 120ms;
-            --pt-dur-base: 180ms;
-            --pt-dur-slow: 260ms;
             --pt-ease-out: cubic-bezier(.2, .8, .2, 1);
 
             /* ---------- 4 · KOMPONENTEN ---------- */
@@ -6780,7 +6686,6 @@
             --pt-control-h: 40px;                     /* Feld, Segment */
             --pt-control-h-sm: 32px;                  /* kleine Knoepfe in Zeilen */
             --pt-panel-w: 340px;
-            --pt-header-h: 53px;
             --pt-panel-radius: var(--pt-radius-xl);
             --pt-panel-pad: var(--pt-space-4);
             --pt-card-radius: var(--pt-radius-md);
@@ -6798,23 +6703,10 @@
             --pt-inset: var(--pt-space-3);
             --pt-stack: var(--pt-space-3);
             --pt-stack-tight: var(--pt-space-2);
-            --pt-row-h: 44px;
             --pt-tip-w: 260px;
             --pt-z-tip: 3;
             --pt-z-panel: 999999;
             --pt-z-overlay: 1000000;
-        }
-        /* ------------------------------------------------------------------
-           UI 7, Etappe 1 (docs/UI7-KONZEPT.md 5): ZWEITER TOKEN-BLOCK.
-           Gilt nur mit dem Schalter "Neue Oberflaeche (Test)" (data-ui7 an
-           <html>, localStorage sbcOptUi7). Belegt die ROLLEN neu - die
-           Komponenten-Regeln oben bleiben, wie sie sind. Warmes Graphit statt
-           Navy, die Hauptaktion ist die hellste Flaeche (Papier), Volt heisst
-           aktiv/gewaehlt/laeuft, Bernstein pruefen, Rot nur Fehler und der
-           Ja-Knopf unumkehrbarer Freigaben. Systemschrift, Tabellenziffern
-           statt Mono, Text 14 statt 13, deckende Flaechen statt Glas.
-           ------------------------------------------------------------------ */
-        :root[data-ui7] {
             /* ---------- 1 · PRIMITIVE (nur in diesem Block gelesen) ---------- */
             --pt-graphit-0: #111110;
             --pt-graphit-1: #1A1A18;
@@ -7275,7 +7167,7 @@
             background:var(--pt-bg-surface); border:1px solid var(--pt-border-strong); }
         .sbc-opt-confirm.danger { border-color:var(--pt-danger-border); }
         .sbc-opt-confirm[hidden] { display:none; }
-        /* v6.55.0: Fuss des Blatts (UI 7); ohne Schalter bleibt er leer */
+        /* v6.55.0: Fuss des Blatts (UI 7) */
         #sbc-opt-foot { margin:0; padding:0; }
         .sbc-opt-confirm-facts { margin:0 0 var(--pt-space-1-5); }
         .sbc-opt-confirm-facts > div { display:flex; justify-content:space-between; gap:var(--pt-space-3); padding:var(--pt-space-1) 0; font-size:var(--pt-type-label); }
@@ -8172,115 +8064,114 @@
         #sbc-opt-panel .sbc-opt-body textarea.sbc-opt-code { width:100%; box-sizing:border-box; margin:var(--pt-space-2) 0; font-family:var(--pt-font-mono); font-size:var(--pt-type-meta); }
 
         /* ------------------------------------------------------------------
-           UI 7, Etappe 1: HUELLE (nur mit data-ui7 an <html>).
-           :where() haelt die Spezifitaet der Vorsilbe auf null - die Regeln
-           gewinnen nur ueber ihre Reihenfolge gegen die gleich starke
-           Grundregel; speziellere Varianten (rowbtn, is-blocked) bleiben.
-           IDs, data-*, Handler unveraendert.
+           HUELLE (UI 7). Diese Regeln gewinnen nur ueber ihre REIHENFOLGE
+           gegen die gleich starke Grundregel weiter oben - der Block muss
+           deshalb am Ende bleiben; speziellere Varianten (rowbtn, is-blocked)
+           gelten weiter.
            ------------------------------------------------------------------ */
         #sbc-opt-fab-word { display:none; pointer-events:none; white-space:nowrap; }
         /* Knopf: Pille mit Kopf und Kontextwort (Loesen / Punkte / Packs) */
-        :where(:root[data-ui7]) #sbc-opt-fab {
+        #sbc-opt-fab {
             width:auto; min-width:var(--pt-fab-h); height:var(--pt-fab-h); border-radius:var(--pt-radius-full);
             padding:0 var(--pt-space-1); gap:var(--pt-space-2);
             border:1px solid var(--pt-border-default); box-shadow:var(--pt-shadow-2);
             font-family:var(--pt-font-sans); font-size:var(--pt-type-body); font-weight:var(--pt-weight-semibold);
             font-variant-numeric:tabular-nums;
         }
-        :where(:root[data-ui7]) #sbc-opt-fab:hover { transform:none; background:var(--pt-bg-raised); }
-        :where(:root[data-ui7]) #sbc-opt-fab:active { transform:scale(.97); }
-        :where(:root[data-ui7]) #sbc-opt-fab.sbc-opt-dragging { transform:none; }
+        #sbc-opt-fab:hover { transform:none; background:var(--pt-bg-raised); }
+        #sbc-opt-fab:active { transform:scale(.97); }
+        #sbc-opt-fab.sbc-opt-dragging { transform:none; }
         /* Der tuerkise Ring steckt im Bild selbst: vergroessern und rund beschneiden (wie im Entwurf). */
-        :where(:root[data-ui7]) #sbc-opt-fab img { width:var(--pt-fab-img); height:var(--pt-fab-img); flex:0 0 auto; transform:scale(1.28); clip-path:circle(39% at 50% 50%); }
-        :where(:root[data-ui7]) #sbc-opt-fab-word:not(:empty) { display:block; padding-right:var(--pt-space-3); }
+        #sbc-opt-fab img { width:var(--pt-fab-img); height:var(--pt-fab-img); flex:0 0 auto; transform:scale(1.28); clip-path:circle(39% at 50% 50%); }
+        #sbc-opt-fab-word:not(:empty) { display:block; padding-right:var(--pt-space-3); }
         /* Blatt: deckend, kein Glas */
-        :where(:root[data-ui7]) #sbc-opt-panel {
+        #sbc-opt-panel {
             background:var(--pt-bg-base); -webkit-backdrop-filter:none; backdrop-filter:none;
             max-height:none; border:none;
         }
-        :where(:root[data-ui7]) #sbc-opt-panel::-webkit-scrollbar-thumb { border-color:var(--pt-bg-base); }
-        /* Handy: randloses Bottom-Sheet, zwei Rasten. !important schlaegt die
-           Inline-Position eines frueher verschobenen Panels (sbcOptPanelPos). */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-size-mode="hoehe"] {
+        #sbc-opt-panel::-webkit-scrollbar-thumb { border-color:var(--pt-bg-base); }
+        /* Handy: randloses Bottom-Sheet, zwei Rasten. !important, weil
+           ensurePanelOnScreen Inline-Positionen setzt. */
+        #sbc-opt-panel[data-size-mode="hoehe"] {
             left:0 !important; right:0 !important; top:auto !important; bottom:0 !important;
             width:auto; height:var(--pt-sheet-full);
             border-top:1px solid var(--pt-border-default);
             border-radius:var(--pt-panel-radius) var(--pt-panel-radius) 0 0;
         }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-size-mode="hoehe"][data-h="halb"] { height:var(--pt-sheet-half); max-height:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-size-mode="hoehe"][data-h="mini"] { height:var(--pt-sheet-mini); max-height:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-size-mode="hoehe"].open { animation: pt7-auf var(--pt-dur-slow) var(--pt-ease-out); }
+        #sbc-opt-panel[data-size-mode="hoehe"][data-h="halb"] { height:var(--pt-sheet-half); max-height:none; }
+        #sbc-opt-panel[data-size-mode="hoehe"][data-h="mini"] { height:var(--pt-sheet-mini); max-height:none; }
+        #sbc-opt-panel[data-size-mode="hoehe"].open { animation: pt7-auf var(--pt-dur-slow) var(--pt-ease-out); }
         /* PC: angedockte Seitenleiste rechts, volle Hoehe; Breite weiter ueber --pt-panel-w */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-size-mode="breite"] {
+        #sbc-opt-panel[data-size-mode="breite"] {
             left:auto !important; right:0 !important; top:0 !important; bottom:0 !important;
             height:auto; border-left:1px solid var(--pt-border-default);
             border-radius:0; box-shadow:var(--pt-shadow-side);
         }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-size-mode="breite"].open { animation: pt7-seite var(--pt-dur-slow) var(--pt-ease-out); }
+        #sbc-opt-panel[data-size-mode="breite"].open { animation: pt7-seite var(--pt-dur-slow) var(--pt-ease-out); }
         @keyframes pt7-auf { from { opacity:0; transform:translateY(24px); } to { opacity:1; transform:none; } }
         @keyframes pt7-seite { from { opacity:0; transform:translateX(24px); } to { opacity:1; transform:none; } }
         /* Kopf: schlank, kein Logo-Band, kein Verschieben. Die Version bleibt sichtbar. */
-        :where(:root[data-ui7]) .sbc-opt-header {
+        .sbc-opt-header {
             cursor:default; touch-action:auto; border-bottom:none;
             padding:0 var(--pt-space-1) 0 var(--pt-gutter);
             font-size:var(--pt-type-label); font-weight:var(--pt-weight-regular); color:var(--pt-fg-subtle);
         }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-size-mode="breite"] .sbc-opt-header { border-radius:0; }
+        #sbc-opt-panel[data-size-mode="breite"] .sbc-opt-header { border-radius:0; }
         /* v6.54.1: am Handy ist der Kopf die Zieh-Flaeche des Blatts - der Browser darf dort nicht scrollen */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-size-mode="hoehe"] .sbc-opt-header { touch-action:none; }
-        :where(:root[data-ui7]) .sbc-opt-header img.sbc-opt-logo { display:none; }
-        :where(:root[data-ui7]) .sbc-opt-header .sbc-opt-ver {
+        #sbc-opt-panel[data-size-mode="hoehe"] .sbc-opt-header { touch-action:none; }
+        .sbc-opt-header img.sbc-opt-logo { display:none; }
+        .sbc-opt-header .sbc-opt-ver {
             font-size:var(--pt-type-label); color:var(--pt-fg-subtle); background:transparent;
             padding:0; margin-left:var(--pt-space-1); vertical-align:baseline;
         }
-        :where(:root[data-ui7]) #sbc-opt-close { width:var(--pt-control-h); height:var(--pt-control-h); margin:0; border-radius:var(--pt-radius-md); color:var(--pt-fg-secondary); }
+        #sbc-opt-close { width:var(--pt-control-h); height:var(--pt-control-h); margin:0; border-radius:var(--pt-radius-md); color:var(--pt-fg-secondary); }
         /* Handy: der Hoehen-Knopf IST der Griff (oben mittig, Tipp = Halb/Voll) */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-size-mode="hoehe"] #sbc-opt-size {
+        #sbc-opt-panel[data-size-mode="hoehe"] #sbc-opt-size {
             position:absolute; left:50%; top:0; width:120px; height:var(--pt-control-h-sm); margin:0 0 0 -60px; padding:0;
             background:transparent; border-radius:0; font-size:0; color:transparent;
         }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-size-mode="hoehe"] #sbc-opt-size::before {
+        #sbc-opt-panel[data-size-mode="hoehe"] #sbc-opt-size::before {
             content:''; position:absolute; left:50%; top:var(--pt-space-2); width:36px; height:4px; margin-left:-18px;
             border-radius:var(--pt-radius-full); background:var(--pt-border-strong);
             transition: background var(--pt-dur-fast) ease;
         }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-size-mode="hoehe"] #sbc-opt-size:hover { background:transparent; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-size-mode="hoehe"] #sbc-opt-size:active { background:transparent; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-size-mode="hoehe"] #sbc-opt-size:active::before { background:var(--pt-fg-secondary); }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-size-mode="breite"] #sbc-opt-size { font-weight:var(--pt-weight-semibold); }
+        #sbc-opt-panel[data-size-mode="hoehe"] #sbc-opt-size:hover { background:transparent; }
+        #sbc-opt-panel[data-size-mode="hoehe"] #sbc-opt-size:active { background:transparent; }
+        #sbc-opt-panel[data-size-mode="hoehe"] #sbc-opt-size:active::before { background:var(--pt-fg-secondary); }
+        #sbc-opt-panel[data-size-mode="breite"] #sbc-opt-size { font-weight:var(--pt-weight-semibold); }
         /* Reiter: Text mit Volt-Unterstrich statt Icon-Kacheln */
-        :where(:root[data-ui7]) .sbc-opt-tabs {
+        .sbc-opt-tabs {
             background:var(--pt-bg-base); border:none; border-bottom:1px solid var(--pt-border-subtle);
             border-radius:0; padding:0; gap:var(--pt-space-1); justify-content:flex-start;
         }
-        :where(:root[data-ui7]) .sbc-opt-tab-btn {
+        .sbc-opt-tab-btn {
             flex:0 0 auto; flex-direction:row; min-width:var(--pt-tap); min-height:var(--pt-tap);
             padding:0 var(--pt-space-2-5); border-radius:0; position:relative;
             font-size:var(--pt-type-body); color:var(--pt-fg-subtle);
         }
-        :where(:root[data-ui7]) .sbc-opt-tab-btn:first-child { padding-left:0; }
-        :where(:root[data-ui7]) .sbc-opt-tab-btn svg { display:none; }
-        :where(:root[data-ui7]) .sbc-opt-tab-btn:hover { background:transparent; color:var(--pt-fg-default); }
-        :where(:root[data-ui7]) .sbc-opt-tab-btn:active { transform:none; color:var(--pt-fg-default); }
-        :where(:root[data-ui7]) .sbc-opt-tab-btn.on { background:transparent; box-shadow:none; color:var(--pt-fg-default); }
-        :where(:root[data-ui7]) .sbc-opt-tab-btn.on:hover { background:transparent; }
-        :where(:root[data-ui7]) .sbc-opt-tab-btn.on::after {
+        .sbc-opt-tab-btn:first-child { padding-left:0; }
+        .sbc-opt-tab-btn svg { display:none; }
+        .sbc-opt-tab-btn:hover { background:transparent; color:var(--pt-fg-default); }
+        .sbc-opt-tab-btn:active { transform:none; color:var(--pt-fg-default); }
+        .sbc-opt-tab-btn.on { background:transparent; box-shadow:none; color:var(--pt-fg-default); }
+        .sbc-opt-tab-btn.on:hover { background:transparent; }
+        .sbc-opt-tab-btn.on::after {
             content:''; position:absolute; left:var(--pt-space-2-5); right:var(--pt-space-2-5); bottom:-1px; height:2px;
             border-radius:var(--pt-radius-full); background:var(--pt-accent);
         }
-        :where(:root[data-ui7]) .sbc-opt-tab-btn.on:first-child::after { left:0; }
+        .sbc-opt-tab-btn.on:first-child::after { left:0; }
         /* Hauptaktion: Papier (hellste Flaeche), kein Schein. Zeilentitel (rowbtn) bleiben Titel. */
-        :where(:root[data-ui7]) .sbc-opt-btn.primary:where(:not(.sbc-opt-rowbtn)) { background:var(--pt-action); color:var(--pt-fg-on-action); }
-        :where(:root[data-ui7]) .sbc-opt-btn.primary:where(:not(.sbc-opt-rowbtn)):hover:not(:disabled) { background:var(--pt-action-hover); }
-        :where(:root[data-ui7]) .sbc-opt-btn.primary:where(:not(.sbc-opt-rowbtn)):active:not(:disabled) { background:var(--pt-action-press); }
-        :where(:root[data-ui7]) .sbc-opt-btn.sbc-opt-main, :where(:root[data-ui7]) #sbc-opt-run { min-height:var(--pt-main-h); }
+        .sbc-opt-btn.primary:where(:not(.sbc-opt-rowbtn)) { background:var(--pt-action); color:var(--pt-fg-on-action); }
+        .sbc-opt-btn.primary:where(:not(.sbc-opt-rowbtn)):hover:not(:disabled) { background:var(--pt-action-hover); }
+        .sbc-opt-btn.primary:where(:not(.sbc-opt-rowbtn)):active:not(:disabled) { background:var(--pt-action-press); }
+        .sbc-opt-btn.sbc-opt-main, #sbc-opt-run { min-height:var(--pt-main-h); }
         /* Nebenaktion: Linie statt Flaeche */
-        :where(:root[data-ui7]) .sbc-opt-btn.ghost:where(:not(.sbc-opt-rowbtn)) { background:transparent; color:var(--pt-fg-default); box-shadow: inset 0 0 0 1px var(--pt-border-default); }
-        :where(:root[data-ui7]) .sbc-opt-btn.ghost:where(:not(.sbc-opt-rowbtn)):hover:not(:disabled) { background:var(--pt-state-hover); box-shadow: inset 0 0 0 1px var(--pt-border-strong); }
-        :where(:root[data-ui7]) .sbc-opt-btn.ghost:where(:not(.sbc-opt-rowbtn)):active:not(:disabled) { background:var(--pt-state-press); }
+        .sbc-opt-btn.ghost:where(:not(.sbc-opt-rowbtn)) { background:transparent; color:var(--pt-fg-default); box-shadow: inset 0 0 0 1px var(--pt-border-default); }
+        .sbc-opt-btn.ghost:where(:not(.sbc-opt-rowbtn)):hover:not(:disabled) { background:var(--pt-state-hover); box-shadow: inset 0 0 0 1px var(--pt-border-strong); }
+        .sbc-opt-btn.ghost:where(:not(.sbc-opt-rowbtn)):active:not(:disabled) { background:var(--pt-state-press); }
         /* v6.55.0 Etappe 2: Freigabe als Fuss des Blatts - immer dort, immer gleich */
-        :where(:root[data-ui7]) #sbc-opt-foot { position:sticky; bottom:0; z-index:3; }
-        :where(:root[data-ui7]) #sbc-opt-foot > .sbc-opt-confirm {
+        #sbc-opt-foot { position:sticky; bottom:0; z-index:3; }
+        #sbc-opt-foot > .sbc-opt-confirm {
             margin:0; max-height:70vh; overflow-y:auto; padding:var(--pt-stack) var(--pt-gutter);
             border-width:1px 0 0; border-radius:var(--pt-panel-radius) var(--pt-panel-radius) 0 0;
             background:var(--pt-bg-raised);
@@ -8288,305 +8179,305 @@
             box-shadow:var(--pt-shadow-3), 0 0 0 200vh var(--pt-bg-scrim);
             animation: pt7-fuss var(--pt-dur-slow) var(--pt-ease-out);
         }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-asking] .sbc-opt-tabs,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-asking] .sbc-opt-main,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-asking] #sbc-opt-run { opacity:1; }
+        #sbc-opt-panel[data-asking] .sbc-opt-tabs,
+        #sbc-opt-panel[data-asking] .sbc-opt-main,
+        #sbc-opt-panel[data-asking] #sbc-opt-run { opacity:1; }
         /* Rot = halten (Abgeben, Abstossen, Packs oeffnen): Fuellung waehrend des Haltens */
-        :where(:root[data-ui7]) .sbc-opt-confirm .sbc-opt-btn[data-hold] { position:relative; overflow:hidden; flex-direction:column; }
-        :where(:root[data-ui7]) .sbc-opt-confirm .sbc-opt-btn[data-hold]::after {
+        .sbc-opt-confirm .sbc-opt-btn[data-hold] { position:relative; overflow:hidden; flex-direction:column; }
+        .sbc-opt-confirm .sbc-opt-btn[data-hold]::after {
             content:'gedrückt halten'; display:block; font-size:var(--pt-type-meta); font-weight:var(--pt-weight-regular); opacity:.8;
         }
-        :where(:root[data-ui7]) .sbc-opt-confirm .sbc-opt-btn[data-hold]::before {
+        .sbc-opt-confirm .sbc-opt-btn[data-hold]::before {
             content:''; position:absolute; left:0; top:0; bottom:0; width:100%; background:currentColor; opacity:.22;
             transform:scaleX(0); transform-origin:left center; pointer-events:none;
         }
-        :where(:root[data-ui7]) .sbc-opt-confirm .sbc-opt-btn[data-hold].is-holding::before { transform:scaleX(1); transition:transform var(--pt-hold) linear; }
-        :where(:root[data-ui7]) .sbc-opt-confirm .sbc-opt-btn[data-hold].is-armed::before { transform:scaleX(1); }
-        :where(:root[data-ui7]) .sbc-opt-confirm .sbc-opt-btn[data-hold].is-hint { animation: pt7-wackel var(--pt-dur-slow) var(--pt-ease-out); }
+        .sbc-opt-confirm .sbc-opt-btn[data-hold].is-holding::before { transform:scaleX(1); transition:transform var(--pt-hold) linear; }
+        .sbc-opt-confirm .sbc-opt-btn[data-hold].is-armed::before { transform:scaleX(1); }
+        .sbc-opt-confirm .sbc-opt-btn[data-hold].is-hint { animation: pt7-wackel var(--pt-dur-slow) var(--pt-ease-out); }
         /* v6.61.3: dasselbe Halten am roten "Trotzdem alle N abgeben" der Vorlagen-Pause */
-        :where(:root[data-ui7]) #sbc-opt-vorlagen .sbc-opt-btn[data-hold] { position:relative; overflow:hidden; flex-direction:column; }
-        :where(:root[data-ui7]) #sbc-opt-vorlagen .sbc-opt-btn[data-hold]::after {
+        #sbc-opt-vorlagen .sbc-opt-btn[data-hold] { position:relative; overflow:hidden; flex-direction:column; }
+        #sbc-opt-vorlagen .sbc-opt-btn[data-hold]::after {
             content:'gedrückt halten'; display:block; font-size:var(--pt-type-meta); font-weight:var(--pt-weight-regular); opacity:.8;
         }
-        :where(:root[data-ui7]) #sbc-opt-vorlagen .sbc-opt-btn[data-hold]::before {
+        #sbc-opt-vorlagen .sbc-opt-btn[data-hold]::before {
             content:''; position:absolute; left:0; top:0; bottom:0; width:100%; background:currentColor; opacity:.22;
             transform:scaleX(0); transform-origin:left center; pointer-events:none;
         }
-        :where(:root[data-ui7]) #sbc-opt-vorlagen .sbc-opt-btn[data-hold].is-holding::before { transform:scaleX(1); transition:transform var(--pt-hold) linear; }
-        :where(:root[data-ui7]) #sbc-opt-vorlagen .sbc-opt-btn[data-hold].is-armed::before { transform:scaleX(1); }
-        :where(:root[data-ui7]) #sbc-opt-vorlagen .sbc-opt-btn[data-hold].is-hint { animation: pt7-wackel var(--pt-dur-slow) var(--pt-ease-out); }
+        #sbc-opt-vorlagen .sbc-opt-btn[data-hold].is-holding::before { transform:scaleX(1); transition:transform var(--pt-hold) linear; }
+        #sbc-opt-vorlagen .sbc-opt-btn[data-hold].is-armed::before { transform:scaleX(1); }
+        #sbc-opt-vorlagen .sbc-opt-btn[data-hold].is-hint { animation: pt7-wackel var(--pt-dur-slow) var(--pt-ease-out); }
         /* v6.55.1 Etappe 2b: Laufleiste oben statt Fenster in der Mitte. Nur der Stopp nimmt Tipps an. */
-        :where(:root[data-ui7]) #sbc-opt-progress {
+        #sbc-opt-progress {
             left:0; right:0; top:0; transform:none; min-width:0; max-width:none;
             border-width:0 0 1px; border-radius:0; box-shadow:var(--pt-shadow-2);
             padding:max(var(--pt-space-2), env(safe-area-inset-top)) var(--pt-gutter) var(--pt-space-2);
             text-align:left; animation: pt7-leiste var(--pt-dur-base) var(--pt-ease-out);
         }
-        :where(:root[data-ui7]) #sbc-opt-progress.open { display:grid; grid-template-columns:minmax(0, 1fr) auto; column-gap:var(--pt-space-3); align-items:center; }
-        :where(:root[data-ui7]) #sbc-opt-progress .p-title { grid-column:1; margin:0; font-size:var(--pt-type-body); }
-        :where(:root[data-ui7]) #sbc-opt-progress[data-state="stop"] .p-title { color:var(--pt-warning-fg); }
-        :where(:root[data-ui7]) #sbc-opt-progress .p-step { grid-column:1; margin:0; font-size:var(--pt-type-label); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-        :where(:root[data-ui7]) #sbc-opt-progress .p-done { grid-column:1; margin:0; }
-        :where(:root[data-ui7]) #sbc-opt-progress .p-done:empty { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-progress .p-bar { grid-column:1 / -1; grid-row:4; height:3px; margin-top:var(--pt-space-1-5); }
-        :where(:root[data-ui7]) #sbc-opt-progress .p-stop:not([hidden]) {
+        #sbc-opt-progress.open { display:grid; grid-template-columns:minmax(0, 1fr) auto; column-gap:var(--pt-space-3); align-items:center; }
+        #sbc-opt-progress .p-title { grid-column:1; margin:0; font-size:var(--pt-type-body); }
+        #sbc-opt-progress[data-state="stop"] .p-title { color:var(--pt-warning-fg); }
+        #sbc-opt-progress .p-step { grid-column:1; margin:0; font-size:var(--pt-type-label); overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        #sbc-opt-progress .p-done { grid-column:1; margin:0; }
+        #sbc-opt-progress .p-done:empty { display:none; }
+        #sbc-opt-progress .p-bar { grid-column:1 / -1; grid-row:4; height:3px; margin-top:var(--pt-space-1-5); }
+        #sbc-opt-progress .p-stop:not([hidden]) {
             display:inline-flex; align-items:center; align-self:center; grid-column:2; grid-row:1 / span 3; width:auto; min-height:var(--pt-control-h); margin:0; padding:0 var(--pt-space-3);
             pointer-events:auto; font-size:var(--pt-type-label);
         }
         /* Vorlagen-Leiste: dieselbe Form */
-        :where(:root[data-ui7]) #sbc-opt-vl-topbar {
+        #sbc-opt-vl-topbar {
             left:0; right:0; top:0; transform:none; max-width:none; border-width:0 0 1px; border-radius:0;
             padding:max(var(--pt-space-2), env(safe-area-inset-top)) var(--pt-gutter) var(--pt-space-2);
         }
-        :where(:root[data-ui7]) #sbc-opt-vl-topbar .t { flex:1 1 auto; max-width:none; }
-        :where(:root[data-ui7]) #sbc-opt-protokoll { display:block; }
+        #sbc-opt-vl-topbar .t { flex:1 1 auto; max-width:none; }
+        #sbc-opt-protokoll { display:block; }
         /* v6.56.0 Etappe 3a: Ort "Loesen" (Kaufen + Rating) mit Weg-Wahl und Kontextzeile */
-        :where(:root[data-ui7]) #sbc-opt-tab-loesen { display:flex; }
-        :where(:root[data-ui7]) .sbc-opt-tab-btn[data-tab="kaufen"], :where(:root[data-ui7]) .sbc-opt-tab-btn[data-tab="rating"] { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-way] .sbc-opt-ctxline { display:flex; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-way] #sbc-opt-way { display:flex; margin:0 0 var(--pt-stack); }
-        :where(:root[data-ui7]) #sbc-opt-buy-modes { display:none; }
+        #sbc-opt-tab-loesen { display:flex; }
+        .sbc-opt-tab-btn[data-tab="kaufen"], .sbc-opt-tab-btn[data-tab="rating"] { display:none; }
+        #sbc-opt-panel[data-way] .sbc-opt-ctxline { display:flex; }
+        #sbc-opt-panel[data-way] #sbc-opt-way { display:flex; margin:0 0 var(--pt-stack); }
+        #sbc-opt-buy-modes { display:none; }
         /* v6.56.1: in "Loesen" ersetzt die Kontextzeile die Info-Leiste (Status/Warnung stehen rechts in ihr) */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-way] #sbc-opt-infobar, :where(:root[data-ui7]) #sbc-opt-panel[data-way] #sbc-opt-info { display:none; }
-        :where(:root[data-ui7]) .sbc-opt-ctxline > .sbc-opt-meta { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:55%; }
-        :where(:root[data-ui7]) #sbc-opt-way .sbc-opt-chip { white-space:nowrap; padding-left:var(--pt-space-1); padding-right:var(--pt-space-1); }
+        #sbc-opt-panel[data-way] #sbc-opt-infobar, #sbc-opt-panel[data-way] #sbc-opt-info { display:none; }
+        .sbc-opt-ctxline > .sbc-opt-meta { flex:0 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; max-width:55%; }
+        #sbc-opt-way .sbc-opt-chip { white-space:nowrap; padding-left:var(--pt-space-1); padding-right:var(--pt-space-1); }
         /* v6.57.0 Etappe 3b: Aktionsleiste im Fuss des Blatts - EINE Hauptaktion, darueber der Schritt,
            hoechstens eine Nebenaktion. Sie loest nur den echten Knopf aus; der ist in "Loesen" ausgeblendet,
            aber erst, wenn die Leiste steht (data-act7 am Panel). */
-        :where(:root[data-ui7]) #sbc-opt-actbar:not([hidden]) {
+        #sbc-opt-actbar:not([hidden]) {
             display:block; padding:var(--pt-space-2) var(--pt-gutter) max(var(--pt-inset), env(safe-area-inset-bottom));
             background:var(--pt-bg-base); border-top:1px solid var(--pt-border-subtle);
         }
         /* Fuss klebt auch bei kurzem Inhalt am unteren Rand des Blatts */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7].open { display:flex; flex-direction:column; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] > .sbc-opt-body { flex:1 0 auto; }
-        :where(:root[data-ui7]) #sbc-opt-act-step { margin:0 0 var(--pt-space-1); font-size:var(--pt-type-meta); color:var(--pt-fg-subtle); }
-        :where(:root[data-ui7]) #sbc-opt-act-step:empty { display:none; }
-        :where(:root[data-ui7]) .sbc-opt-act-row { display:flex; gap:var(--pt-space-2); align-items:stretch; }
-        :where(:root[data-ui7]) .sbc-opt-act-row .sbc-opt-btn { margin:0; min-height:var(--pt-main-h); }
-        :where(:root[data-ui7]) #sbc-opt-act { flex:1 1 auto; width:auto; min-width:0; }
-        :where(:root[data-ui7]) #sbc-opt-act-side { flex:0 0 auto; width:auto; padding:0 var(--pt-space-3); }
-        :where(:root[data-ui7]) #sbc-opt-act-side[hidden] { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-futbin-search,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-futbin-flow,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-futbin-next,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-futbin-load,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-futbin-buy,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-fb-showmore,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] .sbc-opt-fb-row .sbc-opt-itembtn,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-hybrid-search,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-search,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-stop,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-hybrid-buy { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] .sbc-opt-withtip:has(> #sbc-opt-futbin-buy) { display:none; }
+        #sbc-opt-panel[data-act7].open { display:flex; flex-direction:column; }
+        #sbc-opt-panel[data-act7] > .sbc-opt-body { flex:1 0 auto; }
+        #sbc-opt-act-step { margin:0 0 var(--pt-space-1); font-size:var(--pt-type-meta); color:var(--pt-fg-subtle); }
+        #sbc-opt-act-step:empty { display:none; }
+        .sbc-opt-act-row { display:flex; gap:var(--pt-space-2); align-items:stretch; }
+        .sbc-opt-act-row .sbc-opt-btn { margin:0; min-height:var(--pt-main-h); }
+        #sbc-opt-act { flex:1 1 auto; width:auto; min-width:0; }
+        #sbc-opt-act-side { flex:0 0 auto; width:auto; padding:0 var(--pt-space-3); }
+        #sbc-opt-act-side[hidden] { display:none; }
+        #sbc-opt-panel[data-act7] #sbc-opt-futbin-search,
+        #sbc-opt-panel[data-act7] #sbc-opt-futbin-flow,
+        #sbc-opt-panel[data-act7] #sbc-opt-futbin-next,
+        #sbc-opt-panel[data-act7] #sbc-opt-futbin-load,
+        #sbc-opt-panel[data-act7] #sbc-opt-futbin-buy,
+        #sbc-opt-panel[data-act7] #sbc-opt-fb-showmore,
+        #sbc-opt-panel[data-act7] .sbc-opt-fb-row .sbc-opt-itembtn,
+        #sbc-opt-panel[data-act7] #sbc-opt-hybrid-search,
+        #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-search,
+        #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-stop,
+        #sbc-opt-panel[data-act7] #sbc-opt-hybrid-buy { display:none; }
+        #sbc-opt-panel[data-act7] .sbc-opt-withtip:has(> #sbc-opt-futbin-buy) { display:none; }
         /* Ergebnis zuerst: Plattform und Live-Preise stehen nach der Suche unter den Loesungen (Etappe 4 holt sie in die Einstellungen) */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-tab-kaufen[data-mode="loesung"] #sbc-opt-futbin { display:flex; flex-direction:column; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-futbin-result { order:-1; }
-        :where(:root[data-ui7]) #sbc-opt-buy-line:has(#sbc-opt-buy-dot.on) { display:none; }
+        #sbc-opt-panel[data-act7] #sbc-opt-tab-kaufen[data-mode="loesung"] #sbc-opt-futbin { display:flex; flex-direction:column; }
+        #sbc-opt-panel[data-act7] #sbc-opt-futbin-result { order:-1; }
+        #sbc-opt-buy-line:has(#sbc-opt-buy-dot.on) { display:none; }
         /* Loesungs-Zeilen zum Auswaehlen: Auswahlpunkt links, die gewaehlte traegt den Akzent */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"] { position:relative; padding-left:var(--pt-space-8); cursor:pointer; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"]::before {
+        #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"] { position:relative; padding-left:var(--pt-space-8); cursor:pointer; }
+        #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"]::before {
             content:""; position:absolute; left:var(--pt-space-1); top:var(--pt-space-3); width:18px; height:18px; box-sizing:border-box;
             border:2px solid var(--pt-border-strong); border-radius:var(--pt-radius-full);
         }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] .sbc-opt-fb-row.is-picked::before {
+        #sbc-opt-panel[data-act7] .sbc-opt-fb-row.is-picked::before {
             border-color:var(--pt-accent); background:var(--pt-accent); box-shadow: inset 0 0 0 3px var(--pt-bg-base);
         }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] .sbc-opt-fb-row:not(.is-picked) .sbc-opt-fb-price { color:var(--pt-fg-secondary); }
+        #sbc-opt-panel[data-act7] .sbc-opt-fb-row:not(.is-picked) .sbc-opt-fb-price { color:var(--pt-fg-secondary); }
         /* v6.61.2: Plaene von "Verein + Kauf" als Zeilen zum Auswaehlen (der guenstigste vorgewaehlt), ihr Knopf
            "Diesen Plan eintragen" ist aus, sobald die Leiste steht; Set-Zeilen der Galerie: der Name ist Text der Zeile */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-result [data-hybrid-apply] { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-result > details[role="radio"] { position:relative; padding:var(--pt-space-2) 0 var(--pt-space-2) var(--pt-space-8); border-bottom:1px solid var(--pt-border-subtle); cursor:pointer; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-result > details[role="radio"]::before {
+        #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-result [data-hybrid-apply] { display:none; }
+        #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-result > details[role="radio"] { position:relative; padding:var(--pt-space-2) 0 var(--pt-space-2) var(--pt-space-8); border-bottom:1px solid var(--pt-border-subtle); cursor:pointer; }
+        #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-result > details[role="radio"]::before {
             content:""; position:absolute; left:var(--pt-space-1); top:var(--pt-space-3); width:18px; height:18px; box-sizing:border-box;
             border:2px solid var(--pt-border-strong); border-radius:var(--pt-radius-full);
         }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-result > details.is-picked::before {
+        #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-result > details.is-picked::before {
             border-color:var(--pt-accent); background:var(--pt-accent); box-shadow: inset 0 0 0 3px var(--pt-bg-base);
         }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-gallery-result .sbc-opt-fb-row[role="radio"] .sbc-opt-rowbtn { background:transparent; color:var(--pt-fg-default); box-shadow:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-gallery-result .sbc-opt-fb-row:not(.is-picked) .sbc-opt-rowbtn { color:var(--pt-fg-secondary); }
+        #sbc-opt-panel[data-act7] #sbc-opt-gallery-result .sbc-opt-fb-row[role="radio"] .sbc-opt-rowbtn { background:transparent; color:var(--pt-fg-default); box-shadow:none; }
+        #sbc-opt-panel[data-act7] #sbc-opt-gallery-result .sbc-opt-fb-row:not(.is-picked) .sbc-opt-rowbtn { color:var(--pt-fg-secondary); }
         /* v6.57.1 Etappe 3b (2): Weg "Verein" - Zeile "Anzahl" statt "Mehrere erledigen", Zeile "Ganzes Set",
            Punkte-SBC als eigener Zustand; die Hauptaktion steht in der Aktionsleiste. */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-run, :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-batch-plan, :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-queue-plan,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-points-run, :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-points-buy { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-batch-run { display:none !important; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-tab-rating.on { display:flex; flex-direction:column; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-tab-rating.on > * { min-width:0; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-multi { display:contents; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-multi > .sbc-opt-group-title, :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-multi-modes { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-batchsection {
+        #sbc-opt-panel[data-act7] #sbc-opt-run, #sbc-opt-panel[data-act7] #sbc-opt-batch-plan, #sbc-opt-panel[data-act7] #sbc-opt-queue-plan,
+        #sbc-opt-panel[data-act7] #sbc-opt-points-run, #sbc-opt-panel[data-act7] #sbc-opt-points-buy { display:none; }
+        #sbc-opt-panel[data-act7] #sbc-opt-batch-run { display:none !important; }
+        #sbc-opt-panel[data-act7] #sbc-opt-tab-rating.on { display:flex; flex-direction:column; }
+        #sbc-opt-panel[data-act7] #sbc-opt-tab-rating.on > * { min-width:0; }
+        #sbc-opt-panel[data-act7] #sbc-opt-multi { display:contents; }
+        #sbc-opt-panel[data-act7] #sbc-opt-multi > .sbc-opt-group-title, #sbc-opt-panel[data-act7] #sbc-opt-multi-modes { display:none; }
+        #sbc-opt-panel[data-act7] #sbc-opt-batchsection {
             display:grid; grid-template-columns:auto minmax(0, 1fr); align-items:center; column-gap:var(--pt-space-4);
             order:1; min-width:0; margin:0 0 var(--pt-stack-tight); padding:0; border-top:none;
         }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-batchsection > .sbc-opt-chiplabel { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-count-lbl { display:block; font-size:var(--pt-type-label); color:var(--pt-fg-muted); }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-batch-chips { margin:0; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-batch-edit, :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-batch-count { grid-column:1 / -1; margin-top:var(--pt-space-2); }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7]:not([data-multi7="batch"]) #sbc-opt-batch-count { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-multi.has-queue #sbc-opt-set-row {
+        #sbc-opt-panel[data-act7] #sbc-opt-batchsection > .sbc-opt-chiplabel { display:none; }
+        #sbc-opt-panel[data-act7] #sbc-opt-count-lbl { display:block; font-size:var(--pt-type-label); color:var(--pt-fg-muted); }
+        #sbc-opt-panel[data-act7] #sbc-opt-batch-chips { margin:0; }
+        #sbc-opt-panel[data-act7] #sbc-opt-batch-edit, #sbc-opt-panel[data-act7] #sbc-opt-batch-count { grid-column:1 / -1; margin-top:var(--pt-space-2); }
+        #sbc-opt-panel[data-act7]:not([data-multi7="batch"]) #sbc-opt-batch-count { display:none; }
+        #sbc-opt-panel[data-act7] #sbc-opt-multi.has-queue #sbc-opt-set-row {
             display:flex; align-items:center; justify-content:space-between; order:2; min-width:0; text-align:left;
             margin:0 0 var(--pt-stack-tight); min-height:var(--pt-row-h);
         }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-set-row[aria-pressed="true"] { color:var(--pt-fg-default); box-shadow: inset 0 0 0 1px var(--pt-accent); }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-set-n { font-weight:var(--pt-weight-regular); color:var(--pt-fg-muted); }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7]:not([data-multi7="reihe"]) #sbc-opt-queuesection { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7][data-multi7="reihe"] #sbc-opt-queuesection:not(.sbc-opt-hidden) { display:block; order:3; min-width:0; margin-top:0; padding-top:0; border-top:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-advanced { order:4; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-result { order:6; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-planresult { order:7; min-width:0; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7][data-multi7="eins"] #sbc-opt-planresult { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] #sbc-opt-vorlagensection { display:block; order:9; min-width:0; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-minrow, :where(:root[data-ui7]) #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-batchsection,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-multi.has-queue #sbc-opt-set-row, :where(:root[data-ui7]) #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-queuesection,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-advanced, :where(:root[data-ui7]) #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-runhint,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-result, :where(:root[data-ui7]) #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-planresult,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-vorlagensection, :where(:root[data-ui7]) #sbc-opt-panel[data-act7][data-punkte7][data-multi7] [data-pick7] { display:none; }
+        #sbc-opt-panel[data-act7] #sbc-opt-set-row[aria-pressed="true"] { color:var(--pt-fg-default); box-shadow: inset 0 0 0 1px var(--pt-accent); }
+        #sbc-opt-panel[data-act7] #sbc-opt-set-n { font-weight:var(--pt-weight-regular); color:var(--pt-fg-muted); }
+        #sbc-opt-panel[data-act7]:not([data-multi7="reihe"]) #sbc-opt-queuesection { display:none; }
+        #sbc-opt-panel[data-act7][data-multi7="reihe"] #sbc-opt-queuesection:not(.sbc-opt-hidden) { display:block; order:3; min-width:0; margin-top:0; padding-top:0; border-top:none; }
+        #sbc-opt-panel[data-act7] #sbc-opt-advanced { order:4; }
+        #sbc-opt-panel[data-act7] #sbc-opt-result { order:6; }
+        #sbc-opt-panel[data-act7] #sbc-opt-planresult { order:7; min-width:0; }
+        #sbc-opt-panel[data-act7][data-multi7="eins"] #sbc-opt-planresult { display:none; }
+        #sbc-opt-panel[data-act7] #sbc-opt-vorlagensection { display:block; order:9; min-width:0; }
+        #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-minrow, #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-batchsection,
+        #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-multi.has-queue #sbc-opt-set-row, #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-queuesection,
+        #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-advanced, #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-runhint,
+        #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-result, #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-planresult,
+        #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-vorlagensection, #sbc-opt-panel[data-act7][data-punkte7][data-multi7] [data-pick7] { display:none; }
         /* v6.58.0 Etappe 4: Ebene "Einstellungen" hinter dem Zahnrad im Kopf. Die Zeilen sind die vorhandenen
            Elemente (ptSet7Place haengt sie um); ihre alten Gehaeuse sind aus, sobald die Ebene steht (data-set7ok). */
-        :where(:root[data-ui7]) #sbc-opt-gear {
+        #sbc-opt-gear {
             display:flex; align-items:center; justify-content:center; flex:0 0 auto; margin:0 0 0 auto; padding:0;
             width:var(--pt-control-h); height:var(--pt-control-h); border:none; border-radius:var(--pt-radius-md);
             background:transparent; color:var(--pt-fg-secondary); cursor:pointer;
             transition: background var(--pt-dur-fast) ease, color var(--pt-dur-fast) ease;
         }
-        :where(:root[data-ui7]) #sbc-opt-gear svg { width:18px; height:18px; }
-        :where(:root[data-ui7]) #sbc-opt-gear:hover { background:var(--pt-state-hover); color:var(--pt-fg-default); }
-        :where(:root[data-ui7]) #sbc-opt-gear:active { background:var(--pt-state-press); }
-        :where(:root[data-ui7]) #sbc-opt-gear[aria-pressed="true"] { color:var(--pt-accent); }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-set7] > .sbc-opt-body > :not(#sbc-opt-set7) { display:none !important; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-set7] #sbc-opt-set7 { display:block; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-set7ok] #sbc-opt-advanced, :where(:root[data-ui7]) #sbc-opt-panel[data-set7ok] #sbc-opt-system { display:none; }
-        :where(:root[data-ui7]) .sbc-opt-set7-top {
+        #sbc-opt-gear svg { width:18px; height:18px; }
+        #sbc-opt-gear:hover { background:var(--pt-state-hover); color:var(--pt-fg-default); }
+        #sbc-opt-gear:active { background:var(--pt-state-press); }
+        #sbc-opt-gear[aria-pressed="true"] { color:var(--pt-accent); }
+        #sbc-opt-panel[data-set7] > .sbc-opt-body > :not(#sbc-opt-set7) { display:none !important; }
+        #sbc-opt-panel[data-set7] #sbc-opt-set7 { display:block; }
+        #sbc-opt-panel[data-set7ok] #sbc-opt-advanced, #sbc-opt-panel[data-set7ok] #sbc-opt-system { display:none; }
+        .sbc-opt-set7-top {
             display:flex; align-items:center; justify-content:space-between; min-height:var(--pt-row-h);
             font-size:var(--pt-type-title); color:var(--pt-fg-default);
         }
-        :where(:root[data-ui7]) .sbc-opt-set7-top .sbc-opt-btn { width:auto; margin:0; }
-        :where(:root[data-ui7]) .sbc-opt-set7-group { margin:0 0 var(--pt-space-4); }
-        :where(:root[data-ui7]) .sbc-opt-set7-title {
+        .sbc-opt-set7-top .sbc-opt-btn { width:auto; margin:0; }
+        .sbc-opt-set7-group { margin:0 0 var(--pt-space-4); }
+        .sbc-opt-set7-title {
             margin:var(--pt-space-4) 0 var(--pt-space-2); font-size:var(--pt-type-label); font-weight:var(--pt-weight-semibold); color:var(--pt-fg-subtle);
         }
-        :where(:root[data-ui7]) .sbc-opt-set7-group > .sbc-opt-details-toggle { margin:0; }
-        :where(:root[data-ui7]) #sbc-opt-set7 #sbc-opt-size {
+        .sbc-opt-set7-group > .sbc-opt-details-toggle { margin:0; }
+        #sbc-opt-set7 #sbc-opt-size {
             flex:0 0 auto; min-width:var(--pt-control-h); height:var(--pt-control-h); margin:0; padding:0 var(--pt-space-3);
             border-radius:var(--pt-radius-md); color:var(--pt-fg-default); font-size:var(--pt-type-label);
         }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7] [data-pick7] { order:4; min-width:0; }
+        #sbc-opt-panel[data-act7] [data-pick7] { order:4; min-width:0; }
         /* v6.58.1 Etappe 4 (2): Zeile "Regeln" mit den Profilen in "Loesen › Verein" (statt "Einstellungen · N geaendert") */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-set7ok] #sbc-opt-prof7 { display:block; order:4; min-width:0; margin:0 0 var(--pt-stack-tight); }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-prof7 { display:none; }
-        :where(:root[data-ui7]) .sbc-opt-prof7-head {
+        #sbc-opt-panel[data-set7ok] #sbc-opt-prof7 { display:block; order:4; min-width:0; margin:0 0 var(--pt-stack-tight); }
+        #sbc-opt-panel[data-act7][data-punkte7][data-multi7] #sbc-opt-prof7 { display:none; }
+        .sbc-opt-prof7-head {
             display:flex; align-items:center; justify-content:space-between;
             margin:0 0 var(--pt-space-1-5); font-size:var(--pt-type-label); color:var(--pt-fg-muted);
         }
-        :where(:root[data-ui7]) .sbc-opt-prof7-head .sbc-opt-btn { width:auto; margin:0; min-height:var(--pt-control-h-sm); }
-        :where(:root[data-ui7]) #sbc-opt-prof7-state { color:var(--pt-fg-default); }
-        :where(:root[data-ui7]) #sbc-opt-prof7-chips { margin:0; }
-        :where(:root[data-ui7]) #sbc-opt-prof7-chips .sbc-opt-chip { white-space:nowrap; padding-left:var(--pt-space-1); padding-right:var(--pt-space-1); }
+        .sbc-opt-prof7-head .sbc-opt-btn { width:auto; margin:0; min-height:var(--pt-control-h-sm); }
+        #sbc-opt-prof7-state { color:var(--pt-fg-default); }
+        #sbc-opt-prof7-chips { margin:0; }
+        #sbc-opt-prof7-chips .sbc-opt-chip { white-space:nowrap; padding-left:var(--pt-space-1); padding-right:var(--pt-space-1); }
         /* v6.59.0 Etappe 5: Orte "Jetzt · Galerie · Aktivitaet" statt fuenf Reiter. Jede Ansicht ist ein vorhandener
            Reiter (data-view7 folgt aus Reiter + Kaufweg + Kontext): start = Mehr, packs = Mehr im Store, akt = KI,
            gebote = Kaufen mit dem Weg Gebote. Die alten Reiter-Knoepfe KI und Mehr sind aus, sobald die Orte stehen. */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7] .sbc-opt-tab-btn[data-tab="ki"], :where(:root[data-ui7]) #sbc-opt-panel[data-view7] .sbc-opt-tab-btn[data-tab="mehr"] { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7] #sbc-opt-tab-akt { display:flex; align-items:center; gap:var(--pt-space-1-5); }
-        :where(:root[data-ui7]) #sbc-opt-akt-n:not(:empty), :where(:root[data-ui7]) #sbc-opt-fab-n:not(:empty) {
+        #sbc-opt-panel[data-view7] .sbc-opt-tab-btn[data-tab="ki"], #sbc-opt-panel[data-view7] .sbc-opt-tab-btn[data-tab="mehr"] { display:none; }
+        #sbc-opt-panel[data-view7] #sbc-opt-tab-akt { display:flex; align-items:center; gap:var(--pt-space-1-5); }
+        #sbc-opt-akt-n:not(:empty), #sbc-opt-fab-n:not(:empty) {
             display:block; box-sizing:border-box; min-width:18px; height:18px; padding:0 var(--pt-space-1); border-radius:var(--pt-radius-full);
             background:var(--pt-accent); color:var(--pt-fg-on-accent); font-size:var(--pt-type-meta); font-weight:var(--pt-weight-semibold);
             line-height:18px; text-align:center; font-variant-numeric:tabular-nums;
         }
-        :where(:root[data-ui7]) #sbc-opt-fab-n:not(:empty) { position:absolute; top:-4px; right:-4px; pointer-events:none; }
+        #sbc-opt-fab-n:not(:empty) { position:absolute; top:-4px; right:-4px; pointer-events:none; }
         /* Punkt am Ort "Jetzt": EA zeigt inzwischen etwas anderes (gewechselt wird erst auf Tipp oder beim naechsten Oeffnen) */
-        :where(:root[data-ui7]) #sbc-opt-tab-loesen[data-neu]::before {
+        #sbc-opt-tab-loesen[data-neu]::before {
             content:''; position:absolute; top:var(--pt-space-3); right:0; width:6px; height:6px; border-radius:var(--pt-radius-full); background:var(--pt-accent);
         }
         /* Kontextzeile auch in Start, Packs und im Gebots-Helfer; die Info-Leiste ist dort aus */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="start"] .sbc-opt-ctxline, :where(:root[data-ui7]) #sbc-opt-panel[data-view7="packs"] .sbc-opt-ctxline, :where(:root[data-ui7]) #sbc-opt-panel[data-view7="gebote"] .sbc-opt-ctxline { display:flex; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="start"][data-tab] #sbc-opt-infobar, :where(:root[data-ui7]) #sbc-opt-panel[data-view7="start"][data-tab] #sbc-opt-info, :where(:root[data-ui7]) #sbc-opt-panel[data-view7="packs"][data-tab] #sbc-opt-infobar, :where(:root[data-ui7]) #sbc-opt-panel[data-view7="packs"][data-tab] #sbc-opt-info,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="akt"][data-tab] #sbc-opt-infobar, :where(:root[data-ui7]) #sbc-opt-panel[data-view7="akt"][data-tab] #sbc-opt-info { display:none; }
-        :where(:root[data-ui7]) .sbc-opt-ctxline > .grow { flex:1 1 auto; min-width:0; }
+        #sbc-opt-panel[data-view7="start"] .sbc-opt-ctxline, #sbc-opt-panel[data-view7="packs"] .sbc-opt-ctxline, #sbc-opt-panel[data-view7="gebote"] .sbc-opt-ctxline { display:flex; }
+        #sbc-opt-panel[data-view7="start"][data-tab] #sbc-opt-infobar, #sbc-opt-panel[data-view7="start"][data-tab] #sbc-opt-info, #sbc-opt-panel[data-view7="packs"][data-tab] #sbc-opt-infobar, #sbc-opt-panel[data-view7="packs"][data-tab] #sbc-opt-info,
+        #sbc-opt-panel[data-view7="akt"][data-tab] #sbc-opt-infobar, #sbc-opt-panel[data-view7="akt"][data-tab] #sbc-opt-info { display:none; }
+        .sbc-opt-ctxline > .grow { flex:1 1 auto; min-width:0; }
         /* Gebots-Helfer ist ein Werkzeug (Start › Werkzeuge), kein vierter Weg mehr */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7] #sbc-opt-way .sbc-opt-chip[data-way="gebote"] { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="gebote"] #sbc-opt-way { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="gebote"] #sbc-opt-back7 { display:inline-flex; flex:0 0 auto; width:auto; margin:0; padding:0 var(--pt-space-2) 0 0; min-height:0; }
+        #sbc-opt-panel[data-view7] #sbc-opt-way .sbc-opt-chip[data-way="gebote"] { display:none; }
+        #sbc-opt-panel[data-view7="gebote"] #sbc-opt-way { display:none; }
+        #sbc-opt-panel[data-view7="gebote"] #sbc-opt-back7 { display:inline-flex; flex:0 0 auto; width:auto; margin:0; padding:0 var(--pt-space-2) 0 0; min-height:0; }
         /* Start: Weiter / Vorlagen / Werkzeuge als Zeilen, darunter die vorhandenen Werkzeuge des Mehr-Reiters */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="start"] #sbc-opt-start7 { display:block; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="start"] #sbc-opt-more-line { display:none; }
-        :where(:root[data-ui7]) .sbc-opt-btn.sbc-opt-row7 {
+        #sbc-opt-panel[data-view7="start"] #sbc-opt-start7 { display:block; }
+        #sbc-opt-panel[data-view7="start"] #sbc-opt-more-line { display:none; }
+        .sbc-opt-btn.sbc-opt-row7 {
             display:flex; align-items:center; justify-content:space-between; gap:var(--pt-space-3);
             min-height:var(--pt-row-h); margin:0 0 var(--pt-stack-tight); text-align:left;
         }
-        :where(:root[data-ui7]) .sbc-opt-btn.sbc-opt-row7 > :first-child { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
-        :where(:root[data-ui7]) .sbc-opt-btn.sbc-opt-row7 > .sbc-opt-meta { flex:0 1 auto; min-width:0; max-width:60%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:var(--pt-weight-regular); color:var(--pt-fg-muted); }
-        :where(:root[data-ui7]) .sbc-opt-btn.sbc-opt-row7.is-picked { color:var(--pt-fg-default); box-shadow: inset 0 0 0 1px var(--pt-accent); }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="start"] #sbc-opt-tab-mehr .sbc-opt-withtip > .sbc-opt-btn { justify-content:flex-start; min-height:var(--pt-row-h); text-align:left; }
+        .sbc-opt-btn.sbc-opt-row7 > :first-child { flex:1 1 auto; min-width:0; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; }
+        .sbc-opt-btn.sbc-opt-row7 > .sbc-opt-meta { flex:0 1 auto; min-width:0; max-width:60%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-weight:var(--pt-weight-regular); color:var(--pt-fg-muted); }
+        .sbc-opt-btn.sbc-opt-row7.is-picked { color:var(--pt-fg-default); box-shadow: inset 0 0 0 1px var(--pt-accent); }
+        #sbc-opt-panel[data-view7="start"] #sbc-opt-tab-mehr .sbc-opt-withtip > .sbc-opt-btn { justify-content:flex-start; min-height:var(--pt-row-h); text-align:left; }
         /* Packs (Store): Liste statt Auswahlfeld, Hauptaktion in der Aktionsleiste. Der Pack-Opener steht UNTER den Orten. */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7]:not([data-view7="packs"]) #sbc-opt-packsection { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="packs"] > .sbc-opt-body { display:flex; flex-direction:column; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="packs"] > .sbc-opt-body > * { min-width:0; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="packs"] #sbc-opt-tab-mehr { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="packs"][data-store] #sbc-opt-packsection { order:1; margin:0; padding:0; border:none; border-radius:0; background:transparent; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="packs"] #sbc-opt-packsection > .sbc-opt-head, :where(:root[data-ui7]) #sbc-opt-panel[data-view7="packs"] #sbc-opt-packsection > .sbc-opt-inline:has(> #sbc-opt-pack-type) { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="packs"] #sbc-opt-pack-list7 { display:block; margin:0 0 var(--pt-stack); }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="packs"][data-act7] #sbc-opt-pack-all { display:none; }
+        #sbc-opt-panel[data-view7]:not([data-view7="packs"]) #sbc-opt-packsection { display:none; }
+        #sbc-opt-panel[data-view7="packs"] > .sbc-opt-body { display:flex; flex-direction:column; }
+        #sbc-opt-panel[data-view7="packs"] > .sbc-opt-body > * { min-width:0; }
+        #sbc-opt-panel[data-view7="packs"] #sbc-opt-tab-mehr { display:none; }
+        #sbc-opt-panel[data-view7="packs"][data-store] #sbc-opt-packsection { order:1; margin:0; padding:0; border:none; border-radius:0; background:transparent; }
+        #sbc-opt-panel[data-view7="packs"] #sbc-opt-packsection > .sbc-opt-head, #sbc-opt-panel[data-view7="packs"] #sbc-opt-packsection > .sbc-opt-inline:has(> #sbc-opt-pack-type) { display:none; }
+        #sbc-opt-panel[data-view7="packs"] #sbc-opt-pack-list7 { display:block; margin:0 0 var(--pt-stack); }
+        #sbc-opt-panel[data-view7="packs"][data-act7] #sbc-opt-pack-all { display:none; }
         /* Aktivitaet: wartet auf dich -> Auftraege -> Protokoll -> Nachricht -> Galerie, Kaufbuch, Verlauf (Flaeche des KI-Reiters) */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="akt"] #sbc-opt-tab-ki.on { display:flex; flex-direction:column; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="akt"] #sbc-opt-tab-ki.on > * { min-width:0; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="akt"] #sbc-opt-ki-line { order:-5; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="akt"] #sbc-opt-akt7 { display:block; order:-4; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="akt"] #sbc-opt-akt7:empty { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="akt"] #sbc-opt-tab-ki > .sbc-opt-head:has(+ #sbc-opt-ki-jobs), :where(:root[data-ui7]) #sbc-opt-panel[data-view7="akt"] #sbc-opt-ki-jobs { order:-3; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="akt"] #sbc-opt-tab-ki > #sbc-opt-protokoll { order:-2; margin-top:var(--pt-space-4); }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="akt"] #sbc-opt-tab-ki > .sbc-opt-head:has(+ #sbc-opt-mcp-message), :where(:root[data-ui7]) #sbc-opt-panel[data-view7="akt"] #sbc-opt-mcp-message, :where(:root[data-ui7]) #sbc-opt-panel[data-view7="akt"] #sbc-opt-ki-nomsg { order:-1; }
-        :where(:root[data-ui7]) #sbc-opt-set7 #sbc-opt-ki-setup { margin-top:0; }
+        #sbc-opt-panel[data-view7="akt"] #sbc-opt-tab-ki.on { display:flex; flex-direction:column; }
+        #sbc-opt-panel[data-view7="akt"] #sbc-opt-tab-ki.on > * { min-width:0; }
+        #sbc-opt-panel[data-view7="akt"] #sbc-opt-ki-line { order:-5; }
+        #sbc-opt-panel[data-view7="akt"] #sbc-opt-akt7 { display:block; order:-4; }
+        #sbc-opt-panel[data-view7="akt"] #sbc-opt-akt7:empty { display:none; }
+        #sbc-opt-panel[data-view7="akt"] #sbc-opt-tab-ki > .sbc-opt-head:has(+ #sbc-opt-ki-jobs), #sbc-opt-panel[data-view7="akt"] #sbc-opt-ki-jobs { order:-3; }
+        #sbc-opt-panel[data-view7="akt"] #sbc-opt-tab-ki > #sbc-opt-protokoll { order:-2; margin-top:var(--pt-space-4); }
+        #sbc-opt-panel[data-view7="akt"] #sbc-opt-tab-ki > .sbc-opt-head:has(+ #sbc-opt-mcp-message), #sbc-opt-panel[data-view7="akt"] #sbc-opt-mcp-message, #sbc-opt-panel[data-view7="akt"] #sbc-opt-ki-nomsg { order:-1; }
+        #sbc-opt-set7 #sbc-opt-ki-setup { margin-top:0; }
         /* v6.61.3: Einstellungen › Über - Version/Bruecke, Installations-Link, Technikzeile (die vorhandenen Elemente) */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-set7] #sbc-opt-set7 #sbc-opt-more-line { display:flex; margin-top:0; }
-        :where(:root[data-ui7]) #sbc-opt-set7 #sbc-opt-debug { display:block; margin:var(--pt-space-2) 0 0; padding:0; overflow-wrap:anywhere; }
-        :where(:root[data-ui7]) .sbc-opt-flash7 { animation: pt7-wackel var(--pt-dur-slow) var(--pt-ease-out); }
+        #sbc-opt-panel[data-set7] #sbc-opt-set7 #sbc-opt-more-line { display:flex; margin-top:0; }
+        #sbc-opt-set7 #sbc-opt-debug { display:block; margin:var(--pt-space-2) 0 0; padding:0; overflow-wrap:anywhere; }
+        .sbc-opt-flash7 { animation: pt7-wackel var(--pt-dur-slow) var(--pt-ease-out); }
         /* v6.60.0 Etappe 6: Ort "Galerie" im neuen Geruest - Kontextzeile (Galerie · N Sets · Kontostand bzw. Set-Name,
            Note, Tokens; in Set und Verkauf mit Rueckweg "‹ Sets"), EINE Hauptaktion in der Aktionsleiste. Die echten
            Hauptknoepfe (Sets laden, N Karten kaufen, N Karten listen ...) sind erst aus, wenn die Leiste steht. */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="galerie"] .sbc-opt-ctxline { display:flex; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="galerie"][data-tab] #sbc-opt-infobar, :where(:root[data-ui7]) #sbc-opt-panel[data-view7="galerie"][data-tab] #sbc-opt-info { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="galerie"][data-act7] #sbc-opt-gallery-load, :where(:root[data-ui7]) #sbc-opt-panel[data-view7="galerie"][data-act7] #sbc-opt-gallery-next, :where(:root[data-ui7]) #sbc-opt-panel[data-view7="galerie"][data-act7] .sbc-opt-withtip:has(> #sbc-opt-gallery-flow) { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="galerie"][data-act7] #sbc-opt-gallery-result > .sbc-opt-btn.primary, :where(:root[data-ui7]) #sbc-opt-panel[data-view7="galerie"][data-act7] #sbc-opt-gallery-result > .sbc-opt-withtip:has(> .sbc-opt-btn.primary) { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="galerie"] #sbc-opt-gallery-line:has(#sbc-opt-gallery-sell[hidden]) { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="galerie"] #sbc-opt-gallery-line { margin-top:0; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-gal7]:not([data-gal7="liste"]):not([data-gal7="leer"]) #sbc-opt-gallery-line, :where(:root[data-ui7]) #sbc-opt-panel[data-gal7]:not([data-gal7="liste"]):not([data-gal7="leer"]) #sbc-opt-tab-galerie > .sbc-opt-chiplabel, :where(:root[data-ui7]) #sbc-opt-panel[data-gal7]:not([data-gal7="liste"]):not([data-gal7="leer"]) #sbc-opt-gallery-sort,
-        :where(:root[data-ui7]) #sbc-opt-panel[data-gal7]:not([data-gal7="liste"]):not([data-gal7="leer"]) #sbc-opt-gtokens, :where(:root[data-ui7]) #sbc-opt-panel[data-gal7]:not([data-gal7="liste"]):not([data-gal7="leer"]) #sbc-opt-gallery-more { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-gal7="set"] #sbc-opt-gallery-result > .sbc-opt-head:first-child, :where(:root[data-ui7]) #sbc-opt-panel[data-gal7="liste"] #sbc-opt-gallery-result > .sbc-opt-head:first-child > .count { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="galerie"][data-galback7] #sbc-opt-back7 { display:inline-flex; flex:0 0 auto; width:auto; margin:0; padding:0 var(--pt-space-2) 0 0; min-height:0; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-galback7] #sbc-opt-gal-back, :where(:root[data-ui7]) #sbc-opt-panel[data-galback7] #sbc-opt-gal-sell-back, :where(:root[data-ui7]) #sbc-opt-panel[data-galback7] #sbc-opt-gal-check-back, :where(:root[data-ui7]) #sbc-opt-panel[data-galback7] #sbc-opt-gal-ea-back { display:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="galerie"] #sbc-opt-gallery-result { margin-top:0; padding-top:0; border-top:none; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-view7="galerie"][data-act7] #sbc-opt-gallery-result.sbc-opt-result-empty { display:none; }
+        #sbc-opt-panel[data-view7="galerie"] .sbc-opt-ctxline { display:flex; }
+        #sbc-opt-panel[data-view7="galerie"][data-tab] #sbc-opt-infobar, #sbc-opt-panel[data-view7="galerie"][data-tab] #sbc-opt-info { display:none; }
+        #sbc-opt-panel[data-view7="galerie"][data-act7] #sbc-opt-gallery-load, #sbc-opt-panel[data-view7="galerie"][data-act7] #sbc-opt-gallery-next, #sbc-opt-panel[data-view7="galerie"][data-act7] .sbc-opt-withtip:has(> #sbc-opt-gallery-flow) { display:none; }
+        #sbc-opt-panel[data-view7="galerie"][data-act7] #sbc-opt-gallery-result > .sbc-opt-btn.primary, #sbc-opt-panel[data-view7="galerie"][data-act7] #sbc-opt-gallery-result > .sbc-opt-withtip:has(> .sbc-opt-btn.primary) { display:none; }
+        #sbc-opt-panel[data-view7="galerie"] #sbc-opt-gallery-line:has(#sbc-opt-gallery-sell[hidden]) { display:none; }
+        #sbc-opt-panel[data-view7="galerie"] #sbc-opt-gallery-line { margin-top:0; }
+        #sbc-opt-panel[data-gal7]:not([data-gal7="liste"]):not([data-gal7="leer"]) #sbc-opt-gallery-line, #sbc-opt-panel[data-gal7]:not([data-gal7="liste"]):not([data-gal7="leer"]) #sbc-opt-tab-galerie > .sbc-opt-chiplabel, #sbc-opt-panel[data-gal7]:not([data-gal7="liste"]):not([data-gal7="leer"]) #sbc-opt-gallery-sort,
+        #sbc-opt-panel[data-gal7]:not([data-gal7="liste"]):not([data-gal7="leer"]) #sbc-opt-gtokens, #sbc-opt-panel[data-gal7]:not([data-gal7="liste"]):not([data-gal7="leer"]) #sbc-opt-gallery-more { display:none; }
+        #sbc-opt-panel[data-gal7="set"] #sbc-opt-gallery-result > .sbc-opt-head:first-child, #sbc-opt-panel[data-gal7="liste"] #sbc-opt-gallery-result > .sbc-opt-head:first-child > .count { display:none; }
+        #sbc-opt-panel[data-view7="galerie"][data-galback7] #sbc-opt-back7 { display:inline-flex; flex:0 0 auto; width:auto; margin:0; padding:0 var(--pt-space-2) 0 0; min-height:0; }
+        #sbc-opt-panel[data-galback7] #sbc-opt-gal-back, #sbc-opt-panel[data-galback7] #sbc-opt-gal-sell-back, #sbc-opt-panel[data-galback7] #sbc-opt-gal-check-back, #sbc-opt-panel[data-galback7] #sbc-opt-gal-ea-back { display:none; }
+        #sbc-opt-panel[data-view7="galerie"] #sbc-opt-gallery-result { margin-top:0; padding-top:0; border-top:none; }
+        #sbc-opt-panel[data-view7="galerie"][data-act7] #sbc-opt-gallery-result.sbc-opt-result-empty { display:none; }
         /* v6.60.1 Etappe 6 (2): Vorlagen im Blatt statt Vollbild - dasselbe Element, im Rumpf des Blatts. Offen ist
            es wie bisher ueber sein style.display; data-vl7 blendet solange den Rest des Rumpfs aus. */
-        :where(:root[data-ui7]) #sbc-opt-panel[data-vl7] > .sbc-opt-body > :not(#sbc-opt-vorlagen) { display:none !important; }
-        :where(:root[data-ui7]) #sbc-opt-panel #sbc-opt-vorlagen { position:static; inset:auto; z-index:auto; background:transparent; overflow:visible; font-size:inherit; }
-        :where(:root[data-ui7]) #sbc-opt-panel #sbc-opt-vorlagen .sbc-opt-vl-box { margin:0; width:auto; padding:var(--pt-space-2) 0 var(--pt-space-4); border:none; border-radius:0; box-shadow:none; background:transparent; }
+        #sbc-opt-panel[data-vl7] > .sbc-opt-body > :not(#sbc-opt-vorlagen) { display:none !important; }
+        #sbc-opt-panel #sbc-opt-vorlagen { position:static; inset:auto; z-index:auto; background:transparent; overflow:visible; font-size:inherit; }
+        #sbc-opt-panel #sbc-opt-vorlagen .sbc-opt-vl-box { margin:0; width:auto; padding:var(--pt-space-2) 0 var(--pt-space-4); border:none; border-radius:0; box-shadow:none; background:transparent; }
         /* v6.61.0: einmalige Erstmeldung der neuen Oberflaeche (bis "Verstanden") */
-        :where(:root[data-ui7]) #sbc-opt-hallo7 { display:block; order:-9; margin:0 0 var(--pt-stack); padding:var(--pt-inset); border-radius:var(--pt-radius-md); background:var(--pt-bg-raised); }
-        :where(:root[data-ui7]) #sbc-opt-hallo7 > .sbc-opt-head { margin-top:0; }
-        :where(:root[data-ui7]) #sbc-opt-hallo7 > .sbc-opt-meta { margin:0 0 var(--pt-space-1-5); }
-        :where(:root[data-ui7]) #sbc-opt-hallo7 > .sbc-opt-btn { width:auto; margin:var(--pt-space-2) 0 0; }
+        #sbc-opt-hallo7 { display:block; order:-9; margin:0 0 var(--pt-stack); padding:var(--pt-inset); border-radius:var(--pt-radius-md); background:var(--pt-bg-raised); }
+        #sbc-opt-hallo7 > .sbc-opt-head { margin-top:0; }
+        #sbc-opt-hallo7 > .sbc-opt-meta { margin:0 0 var(--pt-space-1-5); }
+        #sbc-opt-hallo7 > .sbc-opt-btn { width:auto; margin:var(--pt-space-2) 0 0; }
         /* v6.59.1 Etappe 5 (2): "Alle Aktionen" hinter der Lupe im Kopf (am PC Strg+K) - Register zum Hinspringen */
-        :where(:root[data-ui7]) #sbc-opt-find {
+        #sbc-opt-find {
             display:flex; align-items:center; justify-content:center; flex:0 0 auto; margin:0 0 0 auto; padding:0;
             width:var(--pt-control-h); height:var(--pt-control-h); border:none; border-radius:var(--pt-radius-md);
             background:transparent; color:var(--pt-fg-secondary); cursor:pointer;
             transition: background var(--pt-dur-fast) ease, color var(--pt-dur-fast) ease;
         }
-        :where(:root[data-ui7]) #sbc-opt-find svg { width:18px; height:18px; }
-        :where(:root[data-ui7]) #sbc-opt-find:hover { background:var(--pt-state-hover); color:var(--pt-fg-default); }
-        :where(:root[data-ui7]) #sbc-opt-find:active { background:var(--pt-state-press); }
-        :where(:root[data-ui7]) #sbc-opt-find[aria-pressed="true"] { color:var(--pt-accent); }
-        :where(:root[data-ui7]) #sbc-opt-find + #sbc-opt-gear { margin-left:0; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-cmd7] > .sbc-opt-body > :not(#sbc-opt-cmd7) { display:none !important; }
-        :where(:root[data-ui7]) #sbc-opt-panel[data-cmd7] #sbc-opt-cmd7 { display:block; }
-        :where(:root[data-ui7]) #sbc-opt-cmd7-q {
+        #sbc-opt-find svg { width:18px; height:18px; }
+        #sbc-opt-find:hover { background:var(--pt-state-hover); color:var(--pt-fg-default); }
+        #sbc-opt-find:active { background:var(--pt-state-press); }
+        #sbc-opt-find[aria-pressed="true"] { color:var(--pt-accent); }
+        #sbc-opt-find + #sbc-opt-gear { margin-left:0; }
+        #sbc-opt-panel[data-cmd7] > .sbc-opt-body > :not(#sbc-opt-cmd7) { display:none !important; }
+        #sbc-opt-panel[data-cmd7] #sbc-opt-cmd7 { display:block; }
+        #sbc-opt-cmd7-q {
             display:block; box-sizing:border-box; width:100%; min-height:var(--pt-control-h); margin:0 0 var(--pt-stack-tight); padding:0 var(--pt-space-3);
             border:1px solid var(--pt-border-default); border-radius:var(--pt-radius-md); background:var(--pt-bg-sunken);
             color:var(--pt-fg-default); font:inherit; font-size:var(--pt-type-body);
         }
-        :where(:root[data-ui7]) #sbc-opt-cmd7-q:focus { outline:none; border-color:var(--pt-accent); }
+        #sbc-opt-cmd7-q:focus { outline:none; border-color:var(--pt-accent); }
         @keyframes pt7-leiste { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
         @keyframes pt7-fuss { from { opacity:0; transform:translateY(16px); } to { opacity:1; transform:none; } }
         @keyframes pt7-wackel { 0%, 100% { transform:none; } 30% { transform:translateX(-4px); } 60% { transform:translateX(4px); } }
@@ -8595,10 +8486,9 @@
         .sbc-opt-tab-btn { padding:0 var(--pt-space-1); }
         @media (prefers-reduced-motion: reduce) {
             :root { --pt-dur-fast: 0ms; --pt-dur-base: 0ms; --pt-dur-slow: 0ms; }
-            :root[data-ui7] { --pt-dur-fast: 0ms; --pt-dur-base: 0ms; --pt-dur-slow: 0ms; }
             #sbc-opt-panel.open { animation: none; }
-            :root[data-ui7] #sbc-opt-panel.open { animation: none; }
-            :root[data-ui7] #sbc-opt-fab:active, :root[data-ui7] #sbc-opt-size::before { transform: none; transition: none; }
+            :root #sbc-opt-panel[data-size-mode].open { animation: none; }
+            :root #sbc-opt-fab:active, :root #sbc-opt-size::before { transform: none; transition: none; }
             #sbc-opt-fab, .sbc-opt-btn, .sbc-opt-chip, .sbc-opt-queuerow,
             .sbc-opt-tilebtn, #sbc-opt-progress .p-fill,
             #sbc-opt-panel input, #sbc-opt-panel select,
@@ -8614,7 +8504,7 @@
         }
         /* UI 7: mit Maus dichter (dasselbe Markup), Kopf etwas hoeher */
         @media (pointer: fine) {
-            :root[data-ui7] { --pt-row-h: 44px; --pt-main-h: 46px; --pt-header-h: 48px; }
+            :root { --pt-row-h: 44px; --pt-main-h: 46px; --pt-header-h: 48px; }
         }
         `;
         const style = document.createElement('style');
@@ -8854,15 +8744,15 @@
         try { nextBarRefreshers.forEach(function (f) { f(); }); } catch (e) {}
         return mode;
     }
-    function buyLineParts(kind, wo) {
+    function buyLineParts(kind) {
         return kind === 'app' ? { t: 'Brücke verbunden (App)', dot: 'on' }
             : kind === 'tm' ? { t: 'Brücke verbunden (Tampermonkey)', dot: 'on' }
-            : { t: 'Brücke fehlt – unter ' + (wo || '„Mehr“') + ' installieren', dot: 'warn' };
+            : { t: 'Brücke fehlt – unter Zahnrad › Über installieren', dot: 'warn' };
     }
     function renderBuyLine() {
         const t = document.getElementById('sbc-opt-buy-line-txt'), d = document.getElementById('sbc-opt-buy-dot');
         if (!t || !d) return;
-        const v = buyLineParts(bridgeKind(), ptWo('„Mehr“', 'Zahnrad › Über'));
+        const v = buyLineParts(bridgeKind());
         if (t.textContent !== v.t) t.textContent = v.t;
         const cls = 'sbc-opt-dot ' + v.dot;
         if (d.className !== cls) d.className = cls;
@@ -8970,7 +8860,7 @@
         let host = nearEl.__ptConfirmHost;
         // v6.55.0: unter UI 7 lebt der Kasten im Fuss des Blatts; nach dem
         // Umschalten wird er neu angelegt, statt am falschen Ort zu stehen.
-        if (host && host.isConnected !== false && typeof ptInFoot === 'function' && ptInFoot(host) !== ui7IsOn()) {
+        if (host && host.isConnected !== false && typeof ptInFoot === 'function' && !ptInFoot(host)) {
             try { host.remove(); } catch (e) {}
             host = null;
         }
@@ -9001,19 +8891,8 @@
 
 
     // [UI7-BEGIN]
-    // UI 7, Etappe 1 "Schale und Sprache" (docs/UI7-KONZEPT.md 9 und 10.6).
-    // v6.61.0 (Rasmus 24.11.: "neue Oberflaeche wird Standard - sofort ...
-    // wenn mal was schief geht, fixen wir es"): die neue Huelle gilt IMMER,
-    // ausser der Schalter "Neue Oberflaeche" wurde ausdruecklich
-    // abgeschaltet (localStorage.sbcOptUi7 === '0', Notausgang bis Etappe 7).
-    // Kein Eintrag, '1', kaputter Wert, kein Speicher = AN. Rein, ohne DOM/EA.
-    function ui7Load(storage) {
-        try { return !(storage && storage.getItem('sbcOptUi7') === '0'); } catch (e) { return true; }
-    }
-    function ui7Save(storage, on) {
-        try { storage.setItem('sbcOptUi7', on ? '1' : '0'); } catch (e) {}
-        return !!on;
-    }
+    // UI 7 (docs/UI7-KONZEPT.md). v6.67.0 (Rasmus 26.12.: "die alte UI brauch ich
+    // nicht mehr"): kein Schalter mehr, die alte Oberflaeche ist abgebaut.
     // v6.61.0: EINE Meldung beim ersten Start der neuen Oberflaeche, was wo
     // ist (Konzept 9 "Mike"). Gemerkt in localStorage.sbcOptUi7Hallo; kann
     // nicht gemerkt werden (kein Speicher), kommt sie nicht - sonst kaeme sie
@@ -9026,8 +8905,7 @@
     }
     const PT_HALLO = ['„Jetzt“ zeigt, was zu EAs Ansicht passt: SBC lösen, Packs öffnen, sonst Start mit Vorlagen und Werkzeugen.',
         '„Galerie“ und „Aktivität“ (Freigaben, KI, Protokoll) stehen daneben.',
-        'Die Hauptaktion steht immer unten. Lupe = alle Aktionen, Zahnrad = alle Einstellungen.',
-        'Alte Oberfläche: Zahnrad › Darstellung › „Neue Oberfläche“ aus.'];
+        'Die Hauptaktion steht immer unten. Lupe = alle Aktionen, Zahnrad = alle Einstellungen.'];
     function ui7HalloHtml() {
         return '<div class="sbc-opt-head"><span>Neue Oberfläche</span></div>' +
             PT_HALLO.map(function (t) { return '<div class="sbc-opt-meta">' + t + '</div>'; }).join('') +
@@ -9292,8 +9170,7 @@
         // v6.59.0 Etappe 5: KI-Verbindung (beide Schalter samt Adresse/Schluessel/Anleitung ziehen als EIN Block um:
         // die Klappe "Verbindung einrichten") und "Käufe im Chat freigeben". Das Protokoll steht jetzt in "Aktivität".
         { id: 'ki', title: 'KI', subs: [{ title: '', fields: ['mcp-chatok', 'relay-on', 'mcp-on'] }] },
-        { id: 'darstellung', title: 'Darstellung', subs: [{ title: '', fields: ['ui7', 'size'] }] },
-        { id: 'system', title: 'System', subs: [{ title: '', fields: ['poolcache'] }] },
+        { id: 'system', title: 'System', subs: [{ title: '', fields: ['poolcache', 'size'] }] },
         // v6.61.3 (Rasmus 24.11.): Version, Bruecken-Status samt Installations-Link und die Technikzeile (API/SID/Services)
         { id: 'ueber', title: 'Über und Diagnose', subs: [{ title: '', fields: ['more-line', 'bridge-install', 'debug', 'diag'] }] }
     ];
@@ -9600,7 +9477,6 @@
         { id: 'set-regeln', group: 'Einstellungen', label: 'Regeln', words: 'kartenwahl rarity verbrauchen überschuss rare totw sperren rückfallweg tabelle kosten item score schonen', go: { set7: 'regeln' } },
         { id: 'set-kaufen', group: 'Einstellungen', label: 'Kaufen: Plattform, Live-Preise', words: 'konsole pc preise marktcheck', go: { set7: 'kaufen' } },
         { id: 'set-ki', group: 'Einstellungen', label: 'KI verbinden', words: 'internet pc chat freigeben adresse schlüssel chatgpt claude', go: { set7: 'ki' } },
-        { id: 'set-darstellung', group: 'Einstellungen', label: 'Darstellung', words: 'neue alte oberfläche breite', go: { set7: 'darstellung' } },
         { id: 'set-system', group: 'Einstellungen', label: 'System', words: 'verein zwischenspeichern cache', go: { set7: 'system' } },
         { id: 'diagnose', group: 'Einstellungen', label: 'Diagnose kopieren', words: 'report fehler konsole log logs schreiben', go: { set7: 'ueber', flash: 'diag' } },
         { id: 'set-ueber', group: 'Einstellungen', label: 'Über: Version, Brücke', words: 'bridge installieren technik api sid services tampermonkey', go: { set7: 'ueber' } }
@@ -9629,13 +9505,8 @@
         return h;
     }
     // [UI7ORT-END]
-    function ui7IsOn() {
-        try { return document.documentElement.hasAttribute('data-ui7'); } catch (e) { return false; }
-    }
-    /** v6.61.4: Ortsangabe in Texten - in der neuen Oberflaeche heissen die Orte anders als die alten Reiter. */
-    function ptWo(alt, neu) { return ui7IsOn() ? neu : alt; }
     function ptInFoot(el) { return !!(el && el.parentNode && el.parentNode.id === 'sbc-opt-foot'); }
-    // ---- v6.57.0 Etappe 3b: Aktionsleiste (nur UI 7) -------------------------
+    // ---- v6.57.0 Etappe 3b: Aktionsleiste -------------------------
     let ptAct = null, ptActChangedAt = 0, ptActFiring = false;
     /** Der echte Knopf zum Schluessel aus ptActState (nichts Eigenes: nur vorhandene Knoepfe). */
     function ptActTarget(key) {
@@ -9652,7 +9523,7 @@
         }
         return q('#sbc-opt-' + key);
     }
-    // ---- v6.60.0 Etappe 6: Ort "Galerie" im neuen Geruest (nur UI 7) ----------
+    // ---- v6.60.0 Etappe 6: Ort "Galerie" im neuen Geruest ----------
     // Die alten Render-Funktionen bleiben die Datenquelle: gelesen wird, was sie ins Ergebnis geschrieben haben.
     const ptGal = { main: null, second: null, back: null, kind: null };
     const PT_GAL_BACK = '#sbc-opt-gal-back, #sbc-opt-gal-sell-back, #sbc-opt-gal-sell-back2, #sbc-opt-gal-check-back, #sbc-opt-gal-ea-back, #sbc-opt-gal-list';
@@ -9712,29 +9583,22 @@
         const b = document.getElementById('sbc-opt-back7'), t = on ? '‹ Sets' : '‹ Start';
         if (b && b.textContent !== t) b.textContent = t;
     }
-    // ---- v6.60.1 Etappe 6 (2): Vorlagen im Blatt statt Vollbild (nur UI 7) ----
+    // ---- v6.60.1 Etappe 6 (2): Vorlagen im Blatt statt Vollbild ----
     // Dasselbe Element (#sbc-opt-vorlagen samt Handlern) zieht in den Rumpf des Blatts; renderVorlagen, der Lauf
     // (startVorlage, runVorlagenStep, vorlagenFrage, executePlan), Minimieren und die Leiste oben bleiben
     // unberuehrt. vorlagenMinimize schliesst das Blatt wie bisher selbst - im Lauf ist nichts ueber EAs Zeilen.
     const ptVl7 = { moved: false, shown: false, open: false };
     // v6.61.3: der Knopf der Pause, der trotz Warnung ALLE Runden abgibt (rot). Nur Optik und Tor - die Vorlagen-Logik bleibt.
     const PT_VL_HOLD = '#sbc-opt-vorlagen [data-act="vl-pause:all"]';
-    function ptVl7Hold(on) {
+    function ptVl7Hold() {
         const b = document.querySelector(PT_VL_HOLD);
         if (!b) return;
-        if (on && !b.hasAttribute('data-hold')) b.setAttribute('data-hold', String(PT_HOLD_MS));
-        else if (!on && b.hasAttribute('data-hold')) b.removeAttribute('data-hold');
+        if (!b.hasAttribute('data-hold')) b.setAttribute('data-hold', String(PT_HOLD_MS));
     }
     function ptVl7Sync() {
         const ov = ui.vorlagenOverlay, panel = ui.panel;
         if (!ov || !panel) return;
-        if (!ui7IsOn() || !ptOrt.on) {
-            if (ptVl7.moved) { ptSet7Back(ov); ptVl7.moved = false; }
-            ptVl7Hold(false);
-            if (panel.hasAttribute('data-vl7')) panel.removeAttribute('data-vl7');
-            ptVl7.shown = false; ptVl7.open = false;
-            return;
-        }
+        if (!ptOrt.on) return;
         if (!ptVl7.moved) {
             const body = panel.querySelector('.sbc-opt-body');
             if (!body) return;
@@ -9747,7 +9611,7 @@
         ptVl7.shown = ov.style.display === 'block';
         ptVl7.open = panel.classList.contains('open');
         if (panel.hasAttribute('data-vl7') !== ptVl7.shown) panel.toggleAttribute('data-vl7', ptVl7.shown);
-        if (ptVl7.shown) ptVl7Hold(true);
+        if (ptVl7.shown) ptVl7Hold();
     }
     /** Zustand fuer ptActState aus Panel und Lauf-Flags (nur lesen). */
     function ptActRead() {
@@ -9865,7 +9729,7 @@
         }
     }
     // v6.57.1: Weg "Verein" - Anzahl (1 / N / Ganzes Set). Nicht gemerkt: jede Sitzung beginnt bei 1.
-    let ptMulti = 'eins', ptMultiPlanSeen = null, ptVereinOn = false;
+    let ptMulti = 'eins', ptMultiPlanSeen = null;
     function ptMultiPick(pick) {
         ptMulti = ptMultiNext(ptMulti, { pick: pick, queue: ptQueueOk() });
         syncActBar();
@@ -9878,7 +9742,6 @@
     function ptSyncVerein() {
         const panel = ui.panel, box = ui.batchChips, input = ui.batchCount;
         if (!panel || !box || !input) return;
-        ptVereinOn = true;
         const plan = STATE.batch || null;
         const fresh = plan !== ptMultiPlanSeen;
         ptMultiPlanSeen = plan;
@@ -9908,20 +9771,10 @@
             if (n.textContent !== t) n.textContent = t;
         }
     }
-    /** Schalter aus: die alte Oberflaeche bekommt ihre Chip-Leiste unveraendert zurueck. */
-    function ptVereinClean() {
-        if (!ptVereinOn) return;
-        ptVereinOn = false;
-        try {
-            const panel = ui.panel;
-            if (panel) { panel.removeAttribute('data-multi7'); panel.removeAttribute('data-punkte7'); }
-            renderChips('batch', ui.batchChips, ui.batchCount, ui.batchEdit);
-        } catch (e) {}
-    }
-    /** Leiste nach dem Zustand zeichnen (nur UI 7; schreibt nur bei Aenderung). */
+    /** Leiste nach dem Zustand zeichnen (schreibt nur bei Aenderung). */
     function syncActBar() {
         const bar = document.getElementById('sbc-opt-actbar');
-        if (!bar || !ui.panel || !ui7IsOn()) { ptAct = null; ptVereinClean(); return; }
+        if (!bar || !ui.panel) { ptAct = null; return; }
         try { ptActRows(); } catch (e) {}
         try { ptActRowsMore(); } catch (e) {}
         try { ptSyncVerein(); } catch (e) {}
@@ -9959,7 +9812,7 @@
         foot.insertBefore(bar, foot.firstChild);
         const fire = function (key) {
             // Gegen den Doppeltipp: die Beschriftung hat gerade gewechselt (gleiche Sperre wie an den Ja-Knoepfen).
-            if (!ui7IsOn() || Date.now() - ptActChangedAt < PT_CONFIRM_LOCK_MS) return;
+            if (Date.now() - ptActChangedAt < PT_CONFIRM_LOCK_MS) return;
             const el = ptActTarget(key);
             if (!el || el.disabled) return;
             ptActFiring = true;
@@ -9970,7 +9823,7 @@
         const res = panel.querySelector('#sbc-opt-futbin-result');
         const rowOf = function (ev) {
             const t = ev.target;
-            if (!ui7IsOn() || !t || typeof t.closest !== 'function' || t.closest('button, a, summary, input, label')) return null;
+            if (!t || typeof t.closest !== 'function' || t.closest('button, a, summary, input, label')) return null;
             return t.closest('.sbc-opt-fb-row');
         };
         if (res) {
@@ -9988,7 +9841,7 @@
         if (gres) {
             gres.addEventListener('click', function (ev) {
                 const t = ev.target;
-                if (!ui7IsOn() || ptActFiring || !panel.hasAttribute('data-act7') || !t || typeof t.closest !== 'function') return;
+                if (ptActFiring || !panel.hasAttribute('data-act7') || !t || typeof t.closest !== 'function') return;
                 const row = t.closest('.sbc-opt-fb-row');
                 if (!row || !row.querySelector('button[data-gal-idx]')) return;
                 const nameBtn = t.closest('button[data-gal-idx]');
@@ -10001,24 +9854,24 @@
         const hres = panel.querySelector('#sbc-opt-hybrid-club-result');
         if (hres) hres.addEventListener('click', function (ev) {
             const t = ev.target;
-            if (!ui7IsOn() || !t || typeof t.closest !== 'function' || t.closest('button, a, input, label')) return;
+            if (!t || typeof t.closest !== 'function' || t.closest('button, a, input, label')) return;
             const d = t.closest('details');
             if (d && d.parentNode === hres && d.querySelector('[data-hybrid-apply]')) ptActPickRow(d);
         });
         // v6.57.1: Anzahl (1 / N) und "Ganzes Set" - nur die Wahl, geplant und abgegeben wird ueber die echten Knoepfe.
         const chips = panel.querySelector('#sbc-opt-batch-chips'), cnt = panel.querySelector('#sbc-opt-batch-count'), setRow = panel.querySelector('#sbc-opt-set-row');
         if (chips) chips.addEventListener('click', function (ev) {
-            const b = ui7IsOn() && ev.target && typeof ev.target.closest === 'function' ? ev.target.closest('.sbc-opt-chip') : null;
+            const b = ev.target && typeof ev.target.closest === 'function' ? ev.target.closest('.sbc-opt-chip') : null;
             if (b && !b.classList.contains('edit')) ptMultiPick(b.hasAttribute('data-one') ? 'eins' : 'batch');
         });
-        if (cnt) cnt.addEventListener('input', function (ev) { if (ui7IsOn() && ev.isTrusted) ptMultiPick('batch'); });
-        if (setRow) setRow.addEventListener('click', function () { if (ui7IsOn()) ptMultiPick('set'); });
+        if (cnt) cnt.addEventListener('input', function (ev) { if (ev.isTrusted) ptMultiPick('batch'); });
+        if (setRow) setRow.addEventListener('click', function () { ptMultiPick('set'); });
         panel.setAttribute('data-act7', '1');
         if (typeof MutationObserver === 'function') {
             let queued = false;
             const run = function () { queued = false; try { ptVl7Sync(); } catch (e) {} try { syncActBar(); } catch (e) {} };
             new MutationObserver(function () {
-                if (queued || !ui7IsOn()) return;
+                if (queued) return;
                 queued = true; Promise.resolve().then(run);
             }).observe(panel, { subtree: true, childList: true, attributes: true,
                 attributeFilter: ['class', 'hidden', 'style', 'disabled', 'data-mode', 'data-tab', 'data-way', 'data-asking', 'data-store', 'data-view7', 'data-cmd7', 'data-set7'] });
@@ -10026,9 +9879,8 @@
         syncActBar();
     }
     /**
-     * v6.55.0 Etappe 2: ein Freigabe-Kasten ist gerade erschienen. Unter UI 7
-     * wandert er in den Fuss des Blatts (ein Ort fuer Ja/Nein); ohne Schalter
-     * kehrt ein frueher verschobener Kasten an seinen Platz zurueck. Merkt den
+     * v6.55.0 Etappe 2: ein Freigabe-Kasten ist gerade erschienen. Er wandert
+     * in den Fuss des Blatts (ein Ort fuer Ja/Nein). Merkt den
      * Zeitpunkt fuer die 0,4-s-Sperre. Logik, Fristen und Busy-Flags der
      * Aufrufer bleiben unberuehrt.
      */
@@ -10037,18 +9889,10 @@
         box.__ptShownAt = Date.now();
         const foot = document.getElementById('sbc-opt-foot');
         try {
-            if (ui7IsOn() && foot) {
-                if (!ptInFoot(box)) {
-                    if (!box.__ptHome && box.parentNode) box.__ptHome = { parent: box.parentNode, next: box.nextSibling };
-                    foot.appendChild(box);
-                }
-            } else if (ptInFoot(box) && box.__ptHome && box.__ptHome.parent && box.__ptHome.parent.isConnected !== false) {
-                const h = box.__ptHome;
-                h.parent.insertBefore(box, h.next && h.next.parentNode === h.parent ? h.next : null);
-            }
+            if (foot && !ptInFoot(box)) foot.appendChild(box);
         } catch (e) {}
     }
-    /** Fuss + Sperre/Halten an den Ja-Knoepfen im Panel (nur unter UI 7 wirksam). */
+    /** Fuss + Sperre/Halten an den Ja-Knoepfen im Panel . */
     function initConfirmFoot(panel) {
         if (!panel || document.getElementById('sbc-opt-foot')) return;
         const foot = document.createElement('div');
@@ -10076,20 +9920,18 @@
             if (st.end - st.start < PT_HOLD_MS) clear(st.btn);
         };
         panel.addEventListener('pointerdown', function (ev) {
-            if (!ui7IsOn()) return;
             const b = yesOf(ev.target);
             if (b && b.hasAttribute('data-hold')) begin(b);
         }, true);
         panel.addEventListener('pointerup', release, true);
         panel.addEventListener('pointercancel', function () { if (st.btn) { clear(st.btn); st.btn = null; } clearTimeout(st.timer); }, true);
         panel.addEventListener('keydown', function (ev) {
-            if (!ui7IsOn() || ev.repeat || (ev.key !== 'Enter' && ev.key !== ' ')) return;
+            if (ev.repeat || (ev.key !== 'Enter' && ev.key !== ' ')) return;
             const b = yesOf(ev.target);
             if (b && b.hasAttribute('data-hold')) begin(b);
         }, true);
         panel.addEventListener('keyup', function (ev) { if (ev.key === ' ') release(); if (ev.key === 'Enter' && st.btn) { clear(st.btn); st.btn = null; } }, true);
         panel.addEventListener('click', function (ev) {
-            if (!ui7IsOn()) return;
             const b = yesOf(ev.target);
             if (!b) return;
             const box = b.closest('.sbc-opt-confirm');
@@ -10112,11 +9954,10 @@
             }
         }, true);
     }
-    // ---- v6.58.0 Etappe 4: Ebene "Einstellungen" (nur UI 7) -----------------
+    // ---- v6.58.0 Etappe 4: Ebene "Einstellungen" -----------------
     // Die VORHANDENEN Zeilen (dieselben Elemente, IDs, Handler - readConfig()
-    // liest weiter genau diese Felder ueber ui.*) wandern unter UI 7 in die
-    // Ebene und ohne Schalter an ihren Platz zurueck (Muster ptConfirmShown).
-    let ptSet7Moved = [], ptSet7Placed = false;
+    // liest weiter genau diese Felder ueber ui.*) wandern einmal in die Ebene.
+    let ptSet7Placed = false;
     /** Die Knoten, die fuer ein Feld umziehen (Zeile des Felds; je Knoten nur einmal). */
     function ptSet7Nodes(field) {
         const el = document.getElementById('sbc-opt-' + field);
@@ -10136,7 +9977,6 @@
         if (!node || !host || node.__ptHome) return;
         node.__ptHome = { parent: node.parentNode, next: node.nextSibling };
         host.insertBefore(node, before || null);
-        ptSet7Moved.push(node);
     }
     function ptSet7Back(node) {
         const h = node && node.__ptHome;
@@ -10144,39 +9984,24 @@
         node.__ptHome = null;
         try { if (h.parent) h.parent.insertBefore(node, h.next && h.next.parentNode === h.parent ? h.next : null); } catch (e) {}
     }
-    /** Zeilen in die Ebene haengen (an) bzw. in umgekehrter Reihenfolge zurueck (aus). */
-    function ptSet7Place(on) {
+    /** Die vorhandenen Zeilen in die Ebene haengen (einmal). */
+    function ptSet7Place() {
         const panel = ui.panel, box = document.getElementById('sbc-opt-set7');
         if (!panel || !box) return;
-        if (on) {
-            ptSet7Fields().forEach(function (f) {
-                const slot = box.querySelector('[data-slot="' + f.slot + '"]');
-                ptSet7Nodes(f.field).forEach(function (n) { ptSet7MoveTo(n, slot, null); });
-            });
-            // "Vorgabe-Karte" gilt je SBC und ist keine Einstellung: sie steht in "Loesen" (Weg Verein).
-            const pick = document.getElementById('sbc-opt-raritypick'), adv = document.getElementById('sbc-opt-advanced');
-            const pickRow = pick ? pick.closest('.sbc-opt-row') : null;
-            const prof = document.getElementById('sbc-opt-prof7');
-            if (pickRow && adv && adv.parentNode) { ptSet7MoveTo(pickRow, adv.parentNode, prof && prof.parentNode === adv.parentNode ? prof.nextSibling : adv.nextSibling); pickRow.setAttribute('data-pick7', '1'); }
-            // v6.59.0 Etappe 5: das Protokoll gehoert zu "Aktivität" (Flaeche des KI-Reiters), nicht mehr zu den Einstellungen
-            const prot = document.getElementById('sbc-opt-protokoll'), kiPane = document.getElementById('sbc-opt-tab-ki');
-            if (prot && kiPane) ptSet7MoveTo(prot, kiPane, null);
-            ptSet7Placed = true;
-            panel.setAttribute('data-set7ok', '1');
-        } else {
-            const wasOpen = panel.hasAttribute('data-set7');
-            ptSet7Open(false);
-            panel.removeAttribute('data-set7ok');
-            ptSet7Moved.slice().reverse().forEach(function (n) {
-                if (n.hasAttribute('data-pick7')) { n.removeAttribute('data-pick7'); n.hidden = false; }
-                ptSet7Back(n);
-            });
-            ptSet7Moved = [];
-            ptSet7Placed = false;
-            try { renderAdvCount(); } catch (e) {}
-            // Aus den Einstellungen heraus abgeschaltet: dorthin, wo der Schalter in der alten Oberflaeche liegt.
-            if (wasOpen) { try { setTab('mehr', false); const sys = document.getElementById('sbc-opt-system'); if (sys) sys.open = true; } catch (e) {} }
-        }
+        ptSet7Fields().forEach(function (f) {
+            const slot = box.querySelector('[data-slot="' + f.slot + '"]');
+            ptSet7Nodes(f.field).forEach(function (n) { ptSet7MoveTo(n, slot, null); });
+        });
+        // "Vorgabe-Karte" gilt je SBC und ist keine Einstellung: sie steht in "Loesen" (Weg Verein).
+        const pick = document.getElementById('sbc-opt-raritypick'), adv = document.getElementById('sbc-opt-advanced');
+        const pickRow = pick ? pick.closest('.sbc-opt-row') : null;
+        const prof = document.getElementById('sbc-opt-prof7');
+        if (pickRow && adv && adv.parentNode) { ptSet7MoveTo(pickRow, adv.parentNode, prof && prof.parentNode === adv.parentNode ? prof.nextSibling : adv.nextSibling); pickRow.setAttribute('data-pick7', '1'); }
+        // v6.59.0 Etappe 5: das Protokoll gehoert zu "Aktivität" (Flaeche des KI-Reiters), nicht mehr zu den Einstellungen
+        const prot = document.getElementById('sbc-opt-protokoll'), kiPane = document.getElementById('sbc-opt-tab-ki');
+        if (prot && kiPane) ptSet7MoveTo(prot, kiPane, null);
+        ptSet7Placed = true;
+        panel.setAttribute('data-set7ok', '1');
     }
     function ptSet7Open(open) {
         const panel = ui.panel, gear = document.getElementById('sbc-opt-gear');
@@ -10188,21 +10013,19 @@
         if (open) { try { panel.scrollTop = 0; const b = panel.querySelector('.sbc-opt-body'); if (b) b.scrollTop = 0; } catch (e) {} }
         try { syncActBar(); } catch (e) {}
     }
-    /** Am 500-ms-Takt (syncFabWord): Platz der Zeilen folgt dem Schalter; schreibt nur bei Aenderung. */
+    /** Am 500-ms-Takt (syncFabWord); schreibt nur bei Aenderung. */
     function ptSet7Sync() {
         const panel = ui.panel, box = document.getElementById('sbc-opt-set7');
         if (!panel || !box) return;
-        const on = ui7IsOn();
-        if (on !== ptSet7Placed) ptSet7Place(on);
+        if (!ptSet7Placed) ptSet7Place();
         // Panelbreite (S/M/L): am PC steht der Knopf in "Darstellung"; am Handy ist er der Griff und bleibt im Kopf.
         const size = document.getElementById('sbc-opt-size'), row = document.getElementById('sbc-opt-set7-sizerow');
         if (size && row) {
-            const want = on && panel.getAttribute('data-size-mode') === 'breite';
+            const want = panel.getAttribute('data-size-mode') === 'breite';
             if (want && !size.__ptHome) { size.__ptHome = { parent: size.parentNode, next: size.nextSibling }; row.appendChild(size); }
             else if (!want && size.__ptHome) ptSet7Back(size);
             if (row.hidden !== !want) row.hidden = !want;
         }
-        if (!on) return;
         if (panel.hasAttribute('data-set7') && !panel.classList.contains('open')) ptSet7Open(false);
         // Vorgabe-Karte nur zeigen, wenn die SBC eine Rarity-Vorgabe hat - oder schon eine Karte gewaehlt ist (nichts wirkt unsichtbar).
         const pickRow = panel.querySelector('[data-pick7]');
@@ -10245,7 +10068,7 @@
         });
         try { renderAdvCount(); } catch (e) {}
     }
-    // ---- v6.58.1 Etappe 4 (2): Regel-Profile in "Loesen" (nur UI 7) -----------
+    // ---- v6.58.1 Etappe 4 (2): Regel-Profile in "Loesen" -----------
     let ptProfUndo = null;
     /** Stand der Profil-Felder aus den vorhandenen Elementen (Standard = Markup, wie advFieldStates). */
     function ptProfRead() {
@@ -10277,7 +10100,6 @@
         el.dispatchEvent(new Event('change', { bubbles: true }));
     }
     function ptProfApply(id) {
-        if (!ui7IsOn()) return;
         const st = ptProfRead();
         const plan = ptProfilePlan(st, id);
         if (!plan.length) return;
@@ -10289,7 +10111,7 @@
     /** Chips nach dem INHALT der Felder markieren; schreibt nur bei Aenderung. */
     function ptProfSync() {
         const row = document.getElementById('sbc-opt-prof7');
-        if (!row || !ui7IsOn()) return;
+        if (!row) return;
         const cur = ptProfileOf(ptProfRead());
         Array.from(row.querySelectorAll('[data-prof]')).forEach(function (b) {
             const on = b.getAttribute('data-prof') === cur;
@@ -10315,7 +10137,7 @@
         adv.parentNode.insertBefore(row, adv.nextSibling);
         row.addEventListener('click', function (ev) {
             const t = ev.target && typeof ev.target.closest === 'function' ? ev.target : null;
-            if (!t || !ui7IsOn()) return;
+            if (!t) return;
             if (t.closest('#sbc-opt-prof7-undo')) {
                 const u = ptProfUndo; ptProfUndo = null;
                 (u || []).forEach(function (c) { try { ptProfSetField(c.field, c.value); } catch (e) {} });
@@ -10327,7 +10149,7 @@
             if (b) ptProfApply(b.getAttribute('data-prof'));
         });
     }
-    /** Zahnrad im Kopf und die Ebene anlegen (per Script, nicht im Panel-Markup; ohne Schalter unsichtbar). */
+    /** Zahnrad im Kopf und die Ebene anlegen (per Script, nicht im Panel-Markup). */
     function initSet7(panel) {
         const body = panel ? panel.querySelector('.sbc-opt-body') : null, closeBtn = panel ? panel.querySelector('#sbc-opt-close') : null;
         if (!body || !closeBtn || document.getElementById('sbc-opt-set7')) return;
@@ -10339,7 +10161,7 @@
         const box = document.createElement('div');
         box.id = 'sbc-opt-set7';
         box.innerHTML = ptSet7Html();
-        const sizeSlot = box.querySelector('[data-slot="darstellung/0"]');
+        const sizeSlot = box.querySelector('[data-slot="system/0"]');
         if (sizeSlot) {
             const row = document.createElement('div');
             row.className = 'sbc-opt-fieldrow'; row.id = 'sbc-opt-set7-sizerow'; row.hidden = true;
@@ -10347,7 +10169,7 @@
             sizeSlot.appendChild(row);
         }
         body.appendChild(box);
-        gear.addEventListener('click', function () { if (ui7IsOn()) ptSet7Open(!panel.hasAttribute('data-set7')); });
+        gear.addEventListener('click', function () { ptSet7Open(!panel.hasAttribute('data-set7')); });
         box.querySelector('#sbc-opt-set7-done').addEventListener('click', function () { ptSet7Open(false); });
         // v6.58.1: ein in der Ebene geaendertes Feld zieht die Profil-Anzeige sofort nach (sonst erst am 500-ms-Takt).
         const later = function () { setTimeout(function () { try { ptProfSync(); } catch (e) {} }, 0); };
@@ -10355,7 +10177,7 @@
         box.addEventListener('click', later);
         try { initProf7(panel); } catch (e) { reportError('Regel-Profile', e); }
     }
-    // ---- v6.59.0 Etappe 5: Orte "Jetzt · Galerie · Aktivitaet" (nur UI 7) ----
+    // ---- v6.59.0 Etappe 5: Orte "Jetzt · Galerie · Aktivitaet" ----
     // Schicht UEBER den Reitern: die Ansicht folgt aus Reiter + Kaufweg +
     // Kontext (ptOrtView). Es gibt keinen zweiten Zustand neben setTab/
     // setBuyMode - wer einen Reiter setzt (auch alter Code, die KI), landet
@@ -10460,7 +10282,7 @@
     /** Ansicht am Blatt markieren (data-view7), Orte hervorheben. Laeuft nach jedem setTab/setBuyMode und am Takt; schreibt nur bei Aenderung. */
     function ptOrtMark() {
         const panel = ui.panel;
-        if (!panel || !ptOrt.ready || !ptOrt.on || !ui7IsOn()) return;
+        if (!panel || !ptOrt.ready || !ptOrt.on) return;
         if (tabCurrent !== 'mehr') ptOrt.pin = null;
         const v = ptOrtNow();
         if (panel.getAttribute('data-view7') !== v.view) panel.setAttribute('data-view7', v.view);
@@ -10512,7 +10334,7 @@
      */
     function ptOrtAutoTab(tab) {
         const panel = ui.panel;
-        if (!ptOrt.ready || !ptOrt.on || !ui7IsOn() || !panel || !panel.classList.contains('open')) return false;
+        if (!ptOrt.ready || !ptOrt.on || !panel || !panel.classList.contains('open')) return false;
         const cur = ptOrtNow();
         const b = ptOrtBusy(cur.view);
         const f = ptOrtFollow({ key: 'neu', seen: 'alt', open: true, wasOpen: true, ort: cur.ort,
@@ -10523,7 +10345,7 @@
     }
     /** Sprung zu einem Ziel (Start-Zeilen, Zurueck, Ort "Aktivitaet"). Nur Navigation - nichts wird ausgeloest ausser dem Vorlagen-Fenster. */
     function ptOrtGo(target) {
-        if (!ui7IsOn() || !ptOrt.on) return;
+        if (!ptOrt.on) return;
         if (target === 'jetzt') { ptJetztGo(null); return; }
         if (target === 'start') { ptOrt.pin = 'start'; if (tabCurrent !== 'mehr') setTab('mehr', false); else ptOrtMark(); return; }
         if (target === 'aktivitaet') { setTab('ki', false); return; }
@@ -10534,7 +10356,7 @@
     }
     /** Kontextzeile ausserhalb von "Loesen" (fuer syncCtxLine); null = die Zeile der SBC gilt. */
     function ptOrtLineNow() {
-        if (!ptOrt.on || !ui7IsOn()) return null;
+        if (!ptOrt.on) return null;
         const s = { pool: STATE.pool ? STATE.pool.length : 0, types: 0, total: 0 };
         (STATE.packGroups || []).forEach(function (g) { s.types++; s.total += Number(g.count) || 0; });
         // v6.60.0: Galerie - Zustand lesen und am Blatt markieren (ausserhalb der Galerie die Markierung loeschen)
@@ -10542,25 +10364,11 @@
         else ptGalMark(null);
         return ptOrtLine(ptOrt.view, s);
     }
-    /** Schalter aus: Markierungen und gezeichnete Inhalte weg - die alte Oberflaeche sieht aus wie vorher. */
-    function ptOrtClean() {
-        if (!ptOrt.on) return;
-        ptOrt.on = false;
-        const panel = ui.panel;
-        if (panel) { panel.removeAttribute('data-view7'); panel.removeAttribute('data-cmd7'); }
-        try { ptGalMark(null); } catch (e) {}
-        ptOrtSetText('sbc-opt-jetzt-lbl', 'Lösen');
-        ['sbc-opt-start7', 'sbc-opt-akt7', 'sbc-opt-pack-list7', 'sbc-opt-cmd7-list'].forEach(function (id) { ptOrtSetHtml(id, ''); });
-        ptOrtSetText('sbc-opt-fab-n', ''); ptOrtSetText('sbc-opt-akt-n', '');
-        const j = document.getElementById('sbc-opt-tab-loesen');
-        if (j) j.removeAttribute('data-neu');
-        ptOrt.cache = {}; ptOrt.view = null; ptOrt.seen = null; ptOrt.wasOpen = false; ptOrt.pin = null; ptOrt.held = null; ptOrt.kind = null;
-    }
     /** Am 500-ms-Takt (syncFabWord, mit dem dort gelesenen Kontext): "Jetzt" folgt dem Kontext nach ptOrtFollow. */
     function ptOrtTick(ctx) {
         const panel = ui.panel;
         if (!panel || !ptOrt.ready) return;
-        if (!ui7IsOn() || !ctx) { ptOrtClean(); return; }
+        if (!ctx) return;
         if (!ptOrt.on) { ptOrt.on = true; ptOrt.seen = null; ptOrt.wasOpen = false; }
         ptOrt.kind = ctx.kind;
         const open = panel.classList.contains('open');
@@ -10589,7 +10397,7 @@
     function ptCmdOpen(open) {
         const panel = ui.panel, btn = document.getElementById('sbc-opt-find');
         if (!panel) return;
-        open = !!open && ptOrt.on && ui7IsOn() && !panel.hasAttribute('data-asking');
+        open = !!open && ptOrt.on && !panel.hasAttribute('data-asking');
         if (open && panel.hasAttribute('data-set7')) ptSet7Open(false);
         if (panel.hasAttribute('data-cmd7') !== open) panel.toggleAttribute('data-cmd7', open);
         if (btn && btn.getAttribute('aria-pressed') !== String(open)) btn.setAttribute('aria-pressed', String(open));
@@ -10606,7 +10414,7 @@
     /** Sprung zur Aktion. Nichts wird ausgeloest - nur Ort/Weg/Ebene gewechselt und das Ziel kurz markiert. */
     function ptCmdGo(id) {
         const a = PT_ACTIONS.filter(function (x) { return x.id === id; })[0];
-        if (!a || !ui7IsOn()) return;
+        if (!a) return;
         ptCmdOpen(false);
         const go = a.go || {};
         if (go.way) ptWayPick(go.way);
@@ -10634,7 +10442,7 @@
             '<input type="search" id="sbc-opt-cmd7-q" placeholder="Suchen …" aria-label="Aktion suchen" autocomplete="off" spellcheck="false">' +
             '<div id="sbc-opt-cmd7-list"></div>';
         body.appendChild(box);
-        find.addEventListener('click', function () { if (ui7IsOn()) ptCmdOpen(!panel.hasAttribute('data-cmd7')); });
+        find.addEventListener('click', function () { ptCmdOpen(!panel.hasAttribute('data-cmd7')); });
         box.querySelector('#sbc-opt-cmd7-done').addEventListener('click', function () { ptCmdOpen(false); });
         const q = box.querySelector('#sbc-opt-cmd7-q');
         q.addEventListener('input', ptCmdDraw);
@@ -10651,12 +10459,12 @@
         // Strg+K (Mac: Cmd+K) nur am PC und nur bei OFFENEM Blatt - bei geschlossenem Blatt gehoert die Taste EA und dem Browser.
         document.addEventListener('keydown', function (ev) {
             if (!(ev.ctrlKey || ev.metaKey) || ev.altKey || ev.shiftKey || String(ev.key).toLowerCase() !== 'k') return;
-            if (!ui7IsOn() || !ptOrt.on || !panel.classList.contains('open') || panel.getAttribute('data-size-mode') !== 'breite' || panel.hasAttribute('data-asking')) return;
+            if (!ptOrt.on || !panel.classList.contains('open') || panel.getAttribute('data-size-mode') !== 'breite' || panel.hasAttribute('data-asking')) return;
             ev.preventDefault();
             ptCmdOpen(!panel.hasAttribute('data-cmd7'));
         });
     }
-    /** Kaesten und Knoepfe der Orte anlegen (per Script, nicht im Panel-Markup; ohne Schalter unsichtbar). */
+    /** Kaesten und Knoepfe der Orte anlegen (per Script, nicht im Panel-Markup). */
     function initOrt7(panel) {
         const tabs = panel ? panel.querySelector('#sbc-opt-tabs') : null;
         const mehr = panel ? panel.querySelector('#sbc-opt-tab-mehr') : null, ki = panel ? panel.querySelector('#sbc-opt-tab-ki') : null;
@@ -10695,7 +10503,7 @@
             sec.insertBefore(list, row);
             list.addEventListener('click', function (ev) {
                 const b = ev.target && typeof ev.target.closest === 'function' ? ev.target.closest('[data-pack]') : null;
-                if (!b || !ui7IsOn() || STATE.packOpenBusy) return;   // nicht mitten im Lauf umschalten
+                if (!b || STATE.packOpenBusy) return;   // nicht mitten im Lauf umschalten
                 ptOrt.packHand = b.getAttribute('data-pack');
                 if (ui.packType) ui.packType.value = ptOrt.packHand;
                 try { ptOrtDraw(); syncActBar(); } catch (e) {}
@@ -10732,20 +10540,10 @@
         } catch (e) { reportError('Erstmeldung', e); }
         ptOrt.ready = true;
     }
-    /** Schaltet die neue Huelle an/aus (Attribut an <html>); schreibt nur bei Aenderung. */
-    function ui7Apply(on) {
-        try {
-            const root = document.documentElement;
-            if (on && !root.hasAttribute('data-ui7')) root.setAttribute('data-ui7', '1');
-            if (!on && root.hasAttribute('data-ui7')) root.removeAttribute('data-ui7');
-        } catch (e) {}
-        try { if (ui.panel && typeof ui.panel.__ptSizeApply === 'function') ui.panel.__ptSizeApply(); } catch (e) {}
-        try { syncFabWord(); } catch (e) {}
-    }
     /**
      * Kontextwort am Knopf ("Lösen" / "Punkte" / "Packs"). Haengt am
      * vorhandenen 500-ms-Takt (syncLauncher/syncPackSection) - kein eigener
-     * Takt; ohne data-ui7 wird der Kontext gar nicht erst gelesen. Schreibt
+     * Takt. Schreibt
      * nur bei echter Aenderung.
      */
     function syncFabWord() {
@@ -10755,9 +10553,9 @@
         const el = document.getElementById('sbc-opt-fab-word');
         if (!el) return;
         let w = '', ctx = null;
-        if (ui7IsOn()) { try { ctx = ptContextNow(); w = ptFabWord(ctx); } catch (e) { w = ''; } }
+        try { ctx = ptContextNow(); w = ptFabWord(ctx); } catch (e) { w = ''; }
         try { ptOrtTick(ctx); } catch (e) {}   // v6.59.0: Orte folgen demselben Takt (und demselben gelesenen Kontext)
-        try { ptVl7Sync(); } catch (e) {}      // v6.60.1: Vorlagen im Blatt (nach ptOrtTick: der raeumt ohne Schalter auf)
+        try { ptVl7Sync(); } catch (e) {}      // v6.60.1: Vorlagen im Blatt
         if (el.textContent === w) return;
         el.textContent = w;
         // Die Pille ist breiter als der Kreis: eine gemerkte Position am
@@ -10803,14 +10601,6 @@
         try { storage.setItem('sbcOptPanelW', String(n)); } catch (e) {}
         return n;
     }
-    function panelHeightLoad(storage) {
-        try { return storage.getItem('sbcOptPanelH') === 'halb' ? 'halb' : 'voll'; } catch (e) { return 'voll'; }
-    }
-    function panelHeightSave(storage, h) {
-        const v = h === 'halb' ? 'halb' : 'voll';
-        try { storage.setItem('sbcOptPanelH', v); } catch (e) {}
-        return v;
-    }
     function panelSizeMode(finePointer, vw) {
         return (finePointer && Number(vw) >= 700) ? 'breite' : 'hoehe';
     }
@@ -10843,12 +10633,8 @@
             try { fine = !!win.matchMedia('(pointer: fine)').matches; } catch (e) {}
             return panelSizeMode(fine, win.innerWidth);
         }
-        // UI 7: mit data-ui7 an <html> ist das Panel am Handy ein Blatt mit zwei
-        // Rasten; ohne gemerkte Wahl startet es "halb" (ui7SheetLoad).
-        function ui7() {
-            try { return !!(doc.documentElement && doc.documentElement.hasAttribute('data-ui7')); } catch (e) { return false; }
-        }
-        function heightNow() { return ui7() ? ui7SheetLoad(storage) : panelHeightLoad(storage); }
+        // Am Handy ein Blatt mit Rasten; ohne gemerkte Wahl startet es "halb".
+        function heightNow() { return ui7SheetLoad(storage); }
         function setW(w) {
             const n = panelWidthClamp(w, win.innerWidth);
             panel.style.setProperty('--pt-panel-w', n + 'px');
@@ -10878,7 +10664,7 @@
         // (Schliessen) bleiben Knoepfe.
         let sheet = null, sheetMovedAt = 0;
         header.addEventListener('pointerdown', function (ev) {
-            if (!ui7() || mode() !== 'hoehe') return;
+            if (mode() !== 'hoehe') return;
             const t = ev.target;
             if (t !== btn && t && t.closest && t.closest('button, input, select, a, label')) return;
             sheet = { y: ev.clientY, h: panel.getBoundingClientRect().height, moved: false, id: ev.pointerId };
@@ -10917,38 +10703,25 @@
         btn.addEventListener('click', function () {
             if (Date.now() - sheetMovedAt < 400) return; // Ziehen ist kein Tipp
             if (mode() === 'breite') panelWidthSave(storage, panelStepNext(panelWidthLoad(storage)));
-            else if (ui7()) ui7SheetSave(storage, ui7SheetNext(heightNow()));
-            else panelHeightSave(storage, heightNow() === 'halb' ? 'voll' : 'halb');
+            else ui7SheetSave(storage, ui7SheetNext(heightNow()));
             apply();
         });
         let drag = null;
         grip.addEventListener('pointerdown', function (ev) {
             if (mode() !== 'breite') return;
             const r = panel.getBoundingClientRect();
-            drag = { x: ev.clientX, w: r.width, left: r.left, anchoredLeft: !!panel.style.left && panel.style.left !== 'auto', cur: r.width };
+            drag = { x: ev.clientX, w: r.width, cur: r.width };
             try { grip.setPointerCapture(ev.pointerId); } catch (e) {}
             ev.preventDefault(); ev.stopPropagation();
         });
         grip.addEventListener('pointermove', function (ev) {
             if (!drag) return;
             drag.cur = setW(drag.w + (drag.x - ev.clientX));
-            // Wurde das Panel verschoben, haengt es an left/top: die rechte Kante
-            // bleibt stehen, also wandert left mit.
-            if (drag.anchoredLeft) panel.style.left = Math.max(0, drag.left - (drag.cur - drag.w)) + 'px';
         });
         function endDrag() {
             if (!drag) return;
             const d = drag; drag = null;
             panelWidthSave(storage, d.cur);
-            if (d.anchoredLeft) {
-                try {
-                    const pos = JSON.parse(storage.getItem('sbcOptPanelPos') || 'null');
-                    if (pos && typeof pos.left === 'number') {
-                        pos.left = Math.max(0, d.left - (d.cur - d.w));
-                        storage.setItem('sbcOptPanelPos', JSON.stringify(pos));
-                    }
-                } catch (e) {}
-            }
             apply();
         }
         grip.addEventListener('pointerup', endDrag);
@@ -10957,7 +10730,6 @@
         win.addEventListener('resize', apply);
         try { new win.ResizeObserver(function () { try { grip.style.height = panel.clientHeight + 'px'; } catch (e) {} }).observe(panel); } catch (e) {}
         apply();
-        panel.__ptSizeApply = apply; // UI 7: der Schalter wendet die Raste sofort an
         return { apply: apply, btn: btn, grip: grip };
     }
     // [PANELSIZE-END]
@@ -11237,7 +11009,7 @@
         fabImg.src = ICON_URI;
         fabImg.alt = '';
         fab.appendChild(fabImg);
-        // UI 7: Kontextwort neben dem Kopf (ohne data-ui7 per CSS unsichtbar).
+        // UI 7: Kontextwort neben dem Kopf.
         const fabWord = document.createElement('span');
         fabWord.id = 'sbc-opt-fab-word';
         fab.appendChild(fabWord);
@@ -11289,7 +11061,7 @@
                     <button type="button" class="sbc-opt-tab-btn" data-tab="mehr" role="tab" aria-selected="false" aria-controls="sbc-opt-tab-mehr"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="1.5"/><circle cx="19" cy="12" r="1.5"/><circle cx="5" cy="12" r="1.5"/></svg>Mehr</button>
                 </div>
                 <!-- v6.56.0 UI 7 Etappe 3a: Ort "Loesen" = Kaufen + Rating mit
-                     Weg-Wahl. Nur unter data-ui7 sichtbar; die Wege schalten die
+                     Weg-Wahl. Die Wege schalten die
                      vorhandenen Reiter um (gleiche Handler, gleiche IDs). -->
                 <div class="sbc-opt-ctxline" id="sbc-opt-ctxline">
                     <div class="grow"><b id="sbc-opt-ctx-title">SBC</b><span id="sbc-opt-ctx-sub"></span></div>
@@ -11624,7 +11396,7 @@
                         <button type="button" class="sbc-opt-chip on" data-mode="batch">Diese SBC N&#215;</button>
                         <button type="button" class="sbc-opt-chip" data-mode="vorlagen">Vorlagen</button>
                     </div>
-                    <!-- v6.57.1 UI 7: Zeile "Ganzes Set" (nur bei Sets mit mehreren Challenges, nur unter data-ui7). -->
+                    <!-- v6.57.1 UI 7: Zeile "Ganzes Set" (nur bei Sets mit mehreren Challenges). -->
                     <button type="button" class="sbc-opt-btn ghost" id="sbc-opt-set-row" aria-pressed="false"><span>Ganzes Set</span><span id="sbc-opt-set-n"></span></button>
                 <!-- SBC-REIHE: verschiedene Challenges EINES Sets nacheinander.
                      Nur sichtbar, wenn das offene Set mehr als eine Challenge
@@ -11646,7 +11418,7 @@
                      ansehen, dann EINE Freigabe für den ganzen Lauf. -->
                 <div class="sbc-opt-batch" id="sbc-opt-batchsection">
                     <label class="sbc-opt-chiplabel">SBC mehrfach abschließen</label>
-                    <!-- v6.57.1 UI 7: Zeile "Anzahl" (1 · 3 · 5 · 10 · ✎) - nur unter data-ui7 sichtbar. -->
+                    <!-- v6.57.1 UI 7: Zeile "Anzahl" (1 · 3 · 5 · 10 · ✎) -->
                     <span id="sbc-opt-count-lbl">Anzahl</span>
                     <div class="sbc-opt-chips" id="sbc-opt-batch-chips"></div>
                     <div class="sbc-opt-chipedit sbc-opt-inline" id="sbc-opt-batch-edit">
@@ -11808,10 +11580,6 @@
                         <div class="sbc-opt-row sbc-opt-withtip">
                             <label class="sbc-opt-toggle"><input type="checkbox" id="sbc-opt-poolcache" checked>Verein zwischenspeichern</label>
                             <button type="button" class="sbc-opt-tip" aria-label="Info: Verein zwischenspeichern" aria-expanded="false" data-tip="Nach dem Neuladen der Web App ist der Verein sofort wieder da.">i</button>
-                        </div>
-                        <div class="sbc-opt-row sbc-opt-withtip">
-                            <label class="sbc-opt-toggle"><input type="checkbox" id="sbc-opt-ui7">Neue Oberfläche</label>
-                            <button type="button" class="sbc-opt-tip" aria-label="Info: Neue Oberfläche" aria-expanded="false" data-tip="Blatt unten am Handy, Seitenleiste am PC. Aus = alte Oberfläche als Notausgang. Gilt nur auf diesem Gerät.">i</button>
                         </div>
                     </details>
                 </div>
@@ -12002,11 +11770,6 @@
             vlTopbarText: vlTopbar.querySelector('.t')
         };
         panel.querySelector('#sbc-opt-close').addEventListener('click', () => panel.classList.remove('open'));
-        makeDraggable(panel, panel.querySelector('.sbc-opt-header'), 'sbcOptPanelPos', {
-            minVisible: 60, // Header muss greifbar bleiben
-            ignore: (ev) => ui7IsOn() || (ev.target && (ev.target.id === 'sbc-opt-close' ||
-                (typeof ev.target.closest === 'function' && !!ev.target.closest('.sbc-opt-nodrag'))))
-        });
         // Tippen (ohne Ziehen) oeffnet das Panel - siehe onTap in makeDraggable.
         // Bewusst KEIN zusaetzlicher click-Listener: der wuerde doppelt
         // umschalten, das Panel ginge auf und sofort wieder zu.
@@ -12959,7 +12722,7 @@
         });
         const t = document.getElementById('sbc-opt-tab-loesen');
         if (t) {
-            const on = !!way || (tabCurrent === 'mehr' && ui7IsOn()); // v6.59.0: der Ort "Jetzt" umfasst auch Start und Packs (Mehr-Reiter)
+            const on = !!way || tabCurrent === 'mehr'; // v6.59.0: der Ort "Jetzt" umfasst auch Start und Packs (Mehr-Reiter)
             if (t.classList.contains('on') !== on) t.classList.toggle('on', on);
             if (t.getAttribute('aria-selected') !== String(on)) t.setAttribute('aria-selected', String(on));
         }
@@ -12982,15 +12745,15 @@
     let ptLastLoesenTab = null;
     function onLoesenTabClick() {
         // v6.59.0: unter UI 7 ist der Knopf der Ort "Jetzt" - er zeigt, was zu EAs Ansicht gehoert (SBC, Packs, sonst Start)
-        try { if (ui7IsOn() && ptJetztGo(null)) return; } catch (e) {}
+        try { if (ptJetztGo(null)) return; } catch (e) {}
         let tab = tabCurrent === 'kaufen' || tabCurrent === 'rating' ? tabCurrent : ptLastLoesenTab;
         if (!tab) { try { tab = ptContextNow().tab; } catch (e) { tab = null; } }
         setTab(tab === 'rating' ? 'rating' : 'kaufen', true);
     }
-    /** Kontextzeile (nur UI 7, Panel offen; schreibt nur bei Aenderung). Haengt am 500-ms-Takt. */
+    /** Kontextzeile (Panel offen; schreibt nur bei Aenderung). Haengt am 500-ms-Takt. */
     function syncCtxLine() {
         if (tabCurrent === 'kaufen' || tabCurrent === 'rating') ptLastLoesenTab = tabCurrent;
-        if (!ui7IsOn() || !ui.panel || !ui.panel.classList.contains('open')) return;
+        if (!ui.panel || !ui.panel.classList.contains('open')) return;
         const tEl = document.getElementById('sbc-opt-ctx-title'), sEl = document.getElementById('sbc-opt-ctx-sub'), vEl = document.getElementById('sbc-opt-ctx-val');
         if (!tEl || !sEl || !vEl) return;
         let c = null;
@@ -17030,7 +16793,7 @@ const HybridSbcEa = (() => {
         // v5.31.0: Leerzustand statt leerem Kasten - sagt, was passieren wird.
         if (ui.futbinResult && !ui.futbinResult.innerHTML) {
             ui.futbinResult.className = 'sbc-opt-result show sbc-opt-result-empty';
-            ui.futbinResult.innerHTML = 'Öffne eine Kauf-SBC im Spiel und tippe auf <b>' + ptWo('Futbin-Lösungen suchen', 'Lösungen suchen') + '</b>.';
+            ui.futbinResult.innerHTML = 'Öffne eine Kauf-SBC im Spiel und tippe auf <b>Lösungen suchen</b>.';
         }
     }
     function renderFutbinPlatformChips() {
@@ -18235,7 +17998,7 @@ const HybridSbcEa = (() => {
     async function bidSbcExecute(planId) {
         const saved = bidSbcPlans.get(planId);
         if (!saved || Date.now() - saved.at > BID_SBC_PLAN_TTL_MS) throw new Error('Plan unbekannt oder abgelaufen - bitte neu vorschlagen (preview).');
-        if (!galleryChatOkEnabled()) throw new Error(ptWo('Im Reiter „KI“', 'Unter Zahnrad › KI') + ' ist „Käufe im Chat freigeben“ aus - ohne den Schalter gibt die KI keine SBC ab.');
+        if (!galleryChatOkEnabled()) throw new Error('Unter Zahnrad › KI ist „Käufe im Chat freigeben“ aus - ohne den Schalter gibt die KI keine SBC ab.');
         if (ownPersonaId() !== saved.persona) throw new Error('Anderer EA-Account als beim Planen - bitte neu vorschlagen.');
         if (buyBusy || sbcSolveBusy || bidHelperIsBusy()) throw new Error('Gerade läuft ein Kauf- oder Gebots-Lauf - bitte danach erneut.');
         bidSbcPlans.delete(planId); // eine Freigabe = ein Lauf
@@ -21948,7 +21711,7 @@ const HybridSbcEa = (() => {
             box.querySelector('[data-act="yes"]').addEventListener('click', () => fin(true));
             box.querySelector('[data-act="no"]').addEventListener('click', () => fin(false));
             if (typeof ptConfirmShown === 'function') ptConfirmShown(box);
-            toast('Die KI wartet auf deine Kauf-Freigabe' + ptWo(' im Reiter „Galerie“', ' – unten im Blatt') + '.', 'warn');
+            toast('Die KI wartet auf deine Kauf-Freigabe – unten im Blatt.', 'warn');
         });
     }
     /**
@@ -24379,7 +24142,7 @@ const HybridSbcEa = (() => {
         const saved = sbcSolvePlans.get(planId);
         if (!saved || Date.now() - saved.at > SBC_SOLVE_PLAN_TTL_MS) throw new Error('Freigegebener Plan unbekannt oder abgelaufen - bitte neu vorschlagen (preview).');
         if (saved.persona !== persona || String(saved.challengeId) !== String(cid)) throw new Error('Gerade ist eine andere SBC oder ein anderer Account offen als im Plan - neu vorschlagen.');
-        if (!galleryChatOkEnabled()) throw new Error(ptWo('Im Reiter „KI“', 'Unter Zahnrad › KI') + ' ist „Käufe im Chat freigeben“ aus - ohne den Schalter löst die KI keine SBC.');
+        if (!galleryChatOkEnabled()) throw new Error('Unter Zahnrad › KI ist „Käufe im Chat freigeben“ aus - ohne den Schalter löst die KI keine SBC.');
         sbcSolvePlans.delete(planId); // eine Freigabe = ein Lauf
         const result = { challengeId: cid, name: sbcSolveLiveName(saved.live, saved.dto), via: null, submitted: false, notes: [] };
         const live = saved.live;
@@ -25751,7 +25514,7 @@ const HybridSbcEa = (() => {
         const fName = forms.some(f => f.name === st.formation) ? st.formation : ((forms.find(f => /433$/.test(f.name)) || forms[0]).name);
         const byId = new Map(players.map(p => [String(p.id), p]));
         const label = p => p.name + ' · ' + p.rating + ' · ' + p.positions.map(Gauntlet.posName).join('/') + (p.evo ? ' · Evo' : '');
-        const evoNote = (!STATE.evoRaws || !STATE.evoRaws.size) ? '<div class="sbc-opt-dim">Evos fehlen noch: sie werden erst beim Laden des Vereins erfasst (' + ptWo('Reiter „Rating“, „↻“', '„Jetzt“ › Verein, „Spieler laden“') + ').</div>' : '';
+        const evoNote = (!STATE.evoRaws || !STATE.evoRaws.size) ? '<div class="sbc-opt-dim">Evos fehlen noch: sie werden erst beim Laden des Vereins erfasst („Jetzt“ › Verein, „Spieler laden“).</div>' : '';
         let h = '<div class="sbc-opt-card">' +
             '<label class="sbc-opt-chiplabel">Aufstellung</label><select class="sbc-opt-w100" id="sbc-opt-gt-formation">' +
             forms.map(f => '<option value="' + escapeHtml(f.name) + '"' + (f.name === fName ? ' selected' : '') + '>' + escapeHtml(f.label) + '</option>').join('') + '</select>' +
@@ -26120,7 +25883,7 @@ const HybridSbcEa = (() => {
             const el = sellTargetEl || ui.galleryResult;
             if (el) {
                 const isGallery = el === ui.galleryResult;
-                el.insertAdjacentHTML('beforeend', '<div class="sbc-opt-dim">Die Karten sind auf dem Transfermarkt (im Spiel unter Transfers → Transferliste). Nicht verkaufte kannst du nach Ablauf unter ' + ptWo('„Mehr“', '„Jetzt“ › Start') + ' mit „Transferliste listen“ erneut anbieten.</div>' +
+                el.insertAdjacentHTML('beforeend', '<div class="sbc-opt-dim">Die Karten sind auf dem Transfermarkt (im Spiel unter Transfers → Transferliste). Nicht verkaufte kannst du nach Ablauf unter „Jetzt“ › Start mit „Transferliste listen“ erneut anbieten.</div>' +
                     (isGallery ? '<button type="button" class="sbc-opt-btn ghost" id="sbc-opt-gal-sell-back2">Zur Set-Liste</button>' : ''));
                 const b = el.querySelector('#sbc-opt-gal-sell-back2');
                 if (b) b.addEventListener('click', function () { if (galleryLast && galleryLast.ranked) renderGallerySets(galleryLast.ranked); else onGalleryLoadClick(); });
@@ -26716,7 +26479,6 @@ const HybridSbcEa = (() => {
                 customBricks: STATE.sbc.customBricks || null,
                 // UI 7 Etappe 0: welcher Weg/Reiter automatisch gewaehlt wurde und warum
                 uiContext: STATE.diag.uiContext || null,
-                ui7: ui7IsOn(),
                 reqDump: STATE.sbc.reqDump,
                 // Scopes ohne Wert, die NICHT zur Standard-Boilerplate gehoeren -
                 // rein informativ (siehe applyScan: daraus folgt NICHTS).
@@ -27269,8 +27031,7 @@ const HybridSbcEa = (() => {
         if (!ui.progress) return;
         ui.progTitle.textContent = ok ? 'Fertig' : 'Gestoppt';
         // v6.55.1: unter UI 7 faerbt das CSS ueber data-state (Volt/Rot statt Teal)
-        if (ui7IsOn()) ui.progress.setAttribute('data-state', ok ? 'ok' : 'stop');
-        else ui.progTitle.style.color = ok ? '#00e0b8' : '#ff6b6b';
+        ui.progress.setAttribute('data-state', ok ? 'ok' : 'stop');
         ui.progStep.textContent = text || '';
         ui.progFill.style.width = '100%';
         // Kurz stehen lassen, damit man das Ergebnis liest.
@@ -27278,7 +27039,6 @@ const HybridSbcEa = (() => {
             if (ui.progress) {
                 ui.progress.classList.remove('open');
                 ui.progress.removeAttribute('data-state');
-                if (!ui7IsOn()) ui.progTitle.style.color = '#00e0b8';
             }
         }, ok ? 2600 : 5000);
     }
@@ -33142,7 +32902,8 @@ const HybridSbcEa = (() => {
         noteScriptRun();
         injectStyles();
         // UI 7: Attribut VOR dem Panelbau setzen (initPanelSize liest es).
-        ui7Apply(ui7Load(ptStore()));
+        // v6.67.0: Reste der alten Oberflaeche im Speicher (Schalter, verschobene Panel-Position)
+        try { ['sbcOptUi7', 'sbcOptPanelPos'].forEach(k => localStorage.removeItem(k)); } catch (e) {}
         buildPanel();
         installLauncherDelegation();
         // Rarity-Einstellungen aus localStorage herstellen. Sie MUESSEN ein
@@ -33172,6 +32933,7 @@ const HybridSbcEa = (() => {
             }
         } catch (e) { reportError('Rarity-Einstellungen', e); }
         try { ptRulesBoot(); } catch (e) { reportError('Regel-Felder', e); }
+        syncFabWord();
         try {
             if (ui.poolCacheBox) {
                 ui.poolCacheBox.checked = poolCacheEnabled();
@@ -33187,16 +32949,6 @@ const HybridSbcEa = (() => {
                 });
             }
         } catch (e) { reportError('Pool-Cache-Schalter', e); }
-        try {
-            const u7 = document.getElementById('sbc-opt-ui7');
-            if (u7) {
-                u7.checked = ui7Load(ptStore());
-                u7.addEventListener('change', function () {
-                    ui7Apply(ui7Save(ptStore(), u7.checked));
-                });
-            }
-            syncFabWord();
-        } catch (e) { reportError('UI-7-Schalter', e); }
         log('UI initialisiert. Version', VERSION);
     }
     function waitForBody() {

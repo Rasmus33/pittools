@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.70.0
+// @version      6.71.0
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.70.0';
+    const VERSION = '6.71.0';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -6668,9 +6668,9 @@
             --pt-space-8: 32px;
             --pt-space-10: 40px;
 
-            --pt-radius-xs: 3px;                      /* nur Sticker */
-            --pt-radius-sm: 0px;
-            --pt-radius-lg: 0px;
+            --pt-radius-xs: 5px;                      /* nur Sticker */
+            --pt-radius-sm: 9px;
+            --pt-radius-lg: 16px;
             --pt-radius-full: 999px;
             --pt-text-2xs: 10px;
             --pt-text-sm: 13px;
@@ -6700,6 +6700,7 @@
             --pt-type-body: var(--pt-text-md);
             --pt-type-title: var(--pt-text-lg);
             --pt-type-num: var(--pt-text-2xl);
+            --pt-type-ovr: var(--pt-text-5xl);          /* v6.71.0: Rating des fertigen Teams */
             --pt-type-sum: var(--pt-text-3xl);          /* v6.70.0: die eine Summe, um die es geht */
             --pt-type-hero: var(--pt-text-4xl);         /* v6.69.0: Schlagzeile der Ansicht */
             --pt-gutter: var(--pt-space-4);
@@ -6737,6 +6738,7 @@
             --pt-rot-voll-hell: #DE3C4C;
             --pt-karte-rand: #FFFFFF;
             --pt-karte-tinte: #1B1213;
+            --pt-karte-foto: #0F3D2A;                   /* Hintergrund im Foto (ICON_URI) */
 
             /* ---------- 2 · ROLLEN (Nacht) ---------- */
             --pt-bg-sunken: var(--pt-rasen-0);
@@ -6795,20 +6797,45 @@
             --pt-warning-soft: rgb(255 209 92 / .14);
             --pt-warning-border: rgb(255 209 92 / .5);
 
+            /* Tiefe (v6.71.0): Licht von oben, drei Ebenen - Rasen (Grund), Leisten (erhoeht), Mulden (vertieft) */
+            --pt-bg-bar: #0A3324;
+            --pt-bg-well: rgb(0 0 0 / .3);
+            --pt-bg-tile: rgb(17 62 46 / .86);
+            --pt-fill-field: radial-gradient(75% 260px at 50% 96px, rgb(201 242 75 / .13), transparent), radial-gradient(circle at 50% 78%, transparent 0 87px, rgb(242 247 238 / .05) 88px 90px, transparent 91px), linear-gradient(rgb(242 247 238 / .05), rgb(242 247 238 / .05)) 50% 78% / 100% 2px no-repeat, repeating-linear-gradient(180deg, rgb(242 247 238 / .022) 0 46px, transparent 46px 92px), linear-gradient(180deg, #0B3A29, #06281C 45%, #03160F);
+            --pt-fill-bar: linear-gradient(180deg, #0F4431, #0A3324);
+            --pt-fill-raised: linear-gradient(180deg, #1B5A43, #114231);
+            --pt-fill-select: linear-gradient(180deg, #FFFFFF, #DFEADC);
+            --pt-fill-action: linear-gradient(180deg, #DDFF72, #B7E035);
+            --pt-fill-danger: linear-gradient(180deg, #DA3041, #A81526);
+            --pt-fill-line: linear-gradient(90deg, #F2F7EE, rgb(242 247 238 / .12));
+            --pt-lift: inset 0 1px 0 rgb(255 255 255 / .18), 0 6px 14px -5px rgb(0 0 0 / .65), 0 1px 3px rgb(0 0 0 / .4);
+            --pt-lift-select: inset 0 -1px 0 rgb(6 40 28 / .18), 0 8px 18px -6px rgb(0 0 0 / .7), 0 2px 4px rgb(0 0 0 / .35);
+            --pt-lift-action: inset 0 1px 0 rgb(255 255 255 / .65), 0 10px 26px -8px rgb(201 242 75 / .5), 0 3px 6px rgb(0 0 0 / .4);
+            --pt-lift-danger: inset 0 1px 0 rgb(255 255 255 / .3), 0 10px 26px -8px rgb(208 40 58 / .7), 0 3px 6px rgb(0 0 0 / .4);
+            --pt-lift-card: inset 0 0 0 1px rgb(0 0 0 / .14), 0 5px 10px -3px rgb(0 0 0 / .6), 0 1px 2px rgb(0 0 0 / .4);
+            --pt-dent: inset 0 2px 5px rgb(0 0 0 / .5), inset 0 0 0 1px rgb(242 247 238 / .12);
+            --pt-edge: inset 0 1px 0 rgb(255 255 255 / .07), inset 0 0 0 1px rgb(242 247 238 / .07);
+            --pt-drop-down: 0 12px 20px -12px rgb(0 0 0 / .8);
+            --pt-drop-up: 0 -14px 26px -10px rgb(0 0 0 / .7), inset 0 1px 0 rgb(255 255 255 / .12);
+            --pt-glow-tab: 0 0 12px rgb(201 242 75 / .6);
+            --pt-fill-sheen: linear-gradient(90deg, rgb(255 255 255 / 0), rgb(255 255 255 / .55), rgb(255 255 255 / 0));
+
             /* Sticker und Abriss-Kante */
             --pt-card-edge: var(--pt-karte-rand);
             --pt-card-ink: var(--pt-karte-tinte);
-            --pt-card-gold: linear-gradient(118deg, #FBCD3C 0 46%, #F3BA1F 46.5% 72%, #FBCD3C 72.5%);
-            --pt-card-silver: linear-gradient(118deg, #DCE3E6 0 46%, #C3CDD2 46.5% 72%, #DCE3E6 72.5%);
-            --pt-card-bronze: linear-gradient(118deg, #EFA57E 0 46%, #E08F66 46.5% 72%, #EFA57E 72.5%);
-            --pt-card-black: linear-gradient(118deg, #17181C 0 46%, #2B2D34 46.5% 72%, #17181C 72.5%);
+            --pt-card-photo: var(--pt-karte-foto);
+            --pt-card-gold: linear-gradient(180deg, rgb(255 255 255 / .38), rgb(255 255 255 / 0) 45%), linear-gradient(118deg, #FBCD3C 0 46%, #F3BA1F 46.5% 72%, #FBCD3C 72.5%);
+            --pt-card-silver: linear-gradient(180deg, rgb(255 255 255 / .38), rgb(255 255 255 / 0) 45%), linear-gradient(118deg, #DCE3E6 0 46%, #C3CDD2 46.5% 72%, #DCE3E6 72.5%);
+            --pt-card-bronze: linear-gradient(180deg, rgb(255 255 255 / .38), rgb(255 255 255 / 0) 45%), linear-gradient(118deg, #EFA57E 0 46%, #E08F66 46.5% 72%, #EFA57E 72.5%);
+            --pt-card-black: linear-gradient(180deg, rgb(255 255 255 / .12), rgb(255 255 255 / 0) 45%), linear-gradient(118deg, #17181C 0 46%, #2B2D34 46.5% 72%, #17181C 72.5%);
             --pt-card-black-ink: var(--pt-gold);
+            --pt-card-press: rgb(0 0 0 / .18);
             --pt-perf: radial-gradient(circle at 8px 0, #020E0A 4.5px, transparent 5px);
             --pt-arrow: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%23F2F7EE'/%3E%3C/svg%3E");
 
             /* ---------- 3 · SKALEN ---------- */
-            --pt-radius-md: 0px;
-            --pt-radius-xl: 0px;
+            --pt-radius-md: 12px;
+            --pt-radius-xl: 22px;
             --pt-font-sans: Roboto, 'Segoe UI', Inter, system-ui, -apple-system, sans-serif;
             /* Schmale Systemschrift fuer Schlagzeilen und Zahlen: Android bringt
                sie als sans-serif-condensed mit, Windows als Bahnschrift. */
@@ -6819,6 +6846,7 @@
             --pt-text-lg: 20px;
             --pt-text-2xl: 26px;
             --pt-text-3xl: 44px;
+            --pt-text-5xl: 60px;
             --pt-text-4xl: 36px;
             --pt-weight-medium: 600;
             --pt-weight-bold: 700;
@@ -6893,6 +6921,25 @@
             --pt-warning-border: rgb(127 74 0 / .5);
             --pt-state-hover: rgb(6 40 28 / .07);
             --pt-state-press: rgb(6 40 28 / .14);
+            --pt-bg-bar: #F5FAF3;
+            --pt-bg-well: rgb(6 40 28 / .1);
+            --pt-bg-tile: rgb(248 252 247 / .9);
+            --pt-fill-field: radial-gradient(75% 260px at 50% 96px, rgb(255 255 255 / .8), transparent), radial-gradient(circle at 50% 78%, transparent 0 87px, rgb(255 255 255 / .45) 88px 90px, transparent 91px), linear-gradient(rgb(255 255 255 / .45), rgb(255 255 255 / .45)) 50% 78% / 100% 2px no-repeat, repeating-linear-gradient(180deg, rgb(6 40 28 / .025) 0 46px, transparent 46px 92px), linear-gradient(180deg, #EAF4E8, #E4F0E2 45%, #D2E4D0);
+            --pt-fill-bar: linear-gradient(180deg, #FFFFFF, #F5FAF3);
+            --pt-fill-raised: linear-gradient(180deg, #FFFFFF, #E9F3E7);
+            --pt-fill-select: linear-gradient(180deg, #0F4632, #06281C);
+            --pt-fill-action: linear-gradient(180deg, #0E7E4B, #085A34);
+            --pt-fill-line: linear-gradient(90deg, #06281C, rgb(6 40 28 / .1));
+            --pt-lift: inset 0 0 0 1px rgb(6 40 28 / .12), 0 6px 14px -6px rgb(6 40 28 / .4), 0 1px 3px rgb(6 40 28 / .2);
+            --pt-lift-select: inset 0 1px 0 rgb(255 255 255 / .2), 0 8px 18px -6px rgb(6 40 28 / .55), 0 2px 4px rgb(6 40 28 / .25);
+            --pt-lift-action: inset 0 1px 0 rgb(255 255 255 / .3), 0 10px 22px -8px rgb(10 107 63 / .6), 0 2px 5px rgb(6 40 28 / .25);
+            --pt-lift-danger: inset 0 1px 0 rgb(255 255 255 / .3), 0 10px 22px -8px rgb(208 40 58 / .55), 0 2px 5px rgb(6 40 28 / .25);
+            --pt-lift-card: inset 0 0 0 1px rgb(0 0 0 / .14), 0 5px 10px -4px rgb(6 40 28 / .5), 0 1px 2px rgb(6 40 28 / .3);
+            --pt-dent: inset 0 2px 4px rgb(6 40 28 / .22), inset 0 0 0 1px rgb(6 40 28 / .14);
+            --pt-edge: inset 0 0 0 1px rgb(6 40 28 / .08), 0 1px 2px rgb(6 40 28 / .08);
+            --pt-drop-down: 0 12px 18px -14px rgb(6 40 28 / .55);
+            --pt-drop-up: 0 -14px 24px -14px rgb(6 40 28 / .5), inset 0 1px 0 rgb(255 255 255 / .9);
+            --pt-glow-tab: 0 0 0 0 rgb(0 0 0 / 0);
             --pt-perf: radial-gradient(circle at 8px 0, #53625A 4.5px, transparent 5px);
             --pt-arrow: url("data:image/svg+xml;charset=utf-8,%3Csvg xmlns='http://www.w3.org/2000/svg' width='10' height='6'%3E%3Cpath d='M0 0h10L5 6z' fill='%2306281C'/%3E%3C/svg%3E");
         }
@@ -8692,6 +8739,60 @@
         #sbc-opt-futbin-result .sbc-opt-fb-row.is-picked .sbc-opt-stk:not(.leer), .sbc-opt-stickers.gross .sbc-opt-stk:not(.leer) {
             animation: pt-kleben .24s cubic-bezier(.2, .9, .3, 1) backwards; animation-delay:calc(var(--i, 0) * 22ms);
         }
+        /* Verein (v6.71.0): fertige Teams - Rating gross, elf Karten im Raster */
+        #sbc-opt-batch-preview, #sbc-opt-batch-detail-body { max-height:none; overflow:visible; margin-top:0; padding:0; border:none; background:transparent; }
+        #sbc-opt-batch-details { margin-top:0; }
+        #sbc-opt-batch-details > summary { display:none; }
+        .sbc-opt-plan-head { padding:0 0 var(--pt-space-1-5); border-bottom:3px solid var(--pt-border-strong); color:var(--pt-fg-secondary); }
+        .sbc-opt-plan-head > b:first-child { display:block; font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-title); line-height:1.1; color:var(--pt-fg-default); }
+        .sbc-opt-plan-head .sep { display:none; }
+        .sbc-opt-plan-head b { color:var(--pt-fg-default); }
+        .sbc-opt-plan-head > b:nth-of-type(2) { color:var(--pt-accent); }
+        .sbc-opt-plan-head.warn > b:nth-of-type(2) { color:var(--pt-warning-fg); }
+        .sbc-opt-solo .sbc-opt-summary b { color:var(--pt-fg-default); }
+        /* liegt ein Ergebnis vor, steht es direkt unter "Anzahl" - die Einstellungen rutschen darunter */
+        #sbc-opt-panel[data-act7]:not([data-multi7="eins"]) #sbc-opt-tab-rating:has(#sbc-opt-planresult:not(.sbc-opt-hidden)) > :is(#sbc-opt-minrow, #sbc-opt-prof7, #sbc-opt-advanced, [data-pick7]),
+        #sbc-opt-panel[data-act7][data-multi7="eins"] #sbc-opt-tab-rating:has(> #sbc-opt-result.show) > :is(#sbc-opt-minrow, #sbc-opt-prof7, #sbc-opt-advanced, [data-pick7]) { order:8; }
+        .sbc-opt-team { border-bottom:1px solid var(--pt-border-default); }
+        .sbc-opt-team:last-child { border-bottom:none; }
+        .sbc-opt-team > summary, .sbc-opt-details-toggle .sbc-opt-team > summary {
+            display:grid; grid-template-columns:minmax(0, 1fr) min(216px, 66%); align-items:center; gap:0 var(--pt-space-3); min-height:var(--pt-row-h); margin:0; padding:var(--pt-space-2) 0;
+            border:none; color:var(--pt-fg-default); font-size:var(--pt-type-label); cursor:pointer; list-style:none;
+        }
+        .sbc-opt-team > summary::after, .sbc-opt-team > summary::-webkit-details-marker { content:none; display:none; }
+        .sbc-opt-team-ovr, .sbc-opt-details-toggle .sbc-opt-team > summary > .sbc-opt-team-ovr { font-family:var(--pt-font-display); font-weight:var(--pt-weight-bold); font-size:var(--pt-type-num); line-height:1; letter-spacing:-.01em; font-variant-numeric:tabular-nums; }
+        .sbc-opt-team-txt { min-width:0; font-size:var(--pt-type-meta); line-height:1.35; color:var(--pt-fg-secondary); }
+        .sbc-opt-team-txt > .mehr, .sbc-opt-team-txt > .sbc-opt-batch-warn { display:block; }
+        .sbc-opt-team-txt .sbc-opt-batch-warn { white-space:nowrap; }
+        .sbc-opt-team:not([open]) > summary > .sbc-opt-stickers { grid-area:1 / 2 / span 2; justify-content:flex-end; }
+        .sbc-opt-team:not([open]) .sbc-opt-team-txt > .mehr { display:none; }
+        .sbc-opt-team[open] > summary { grid-template-columns:auto minmax(0, 1fr); padding:var(--pt-space-3) 0 var(--pt-space-2); }
+        .sbc-opt-team[open] > summary > .sbc-opt-stickers { display:none; }
+        .sbc-opt-details-toggle .sbc-opt-team[open] > summary > .sbc-opt-team-ovr, .sbc-opt-team[open] .sbc-opt-team-ovr, .sbc-opt-solo .sbc-opt-team-ovr { font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-ovr); line-height:.85; letter-spacing:-.04em; padding-right:var(--pt-space-1-5); }
+        .sbc-opt-team[open] .sbc-opt-team-txt { font-size:var(--pt-type-label); }
+        .sbc-opt-solo { display:flex; align-items:center; gap:var(--pt-space-3); padding:var(--pt-space-2) 0; }
+        .sbc-opt-solo .sbc-opt-summary { margin:0; font-size:var(--pt-type-label); line-height:var(--pt-leading-normal); }
+        .sbc-opt-karten { display:grid; grid-template-columns:repeat(auto-fill, minmax(76px, 1fr)); gap:var(--pt-space-1-5); margin:0; padding-bottom:var(--pt-space-3); }
+        .sbc-opt-karten > .sbc-opt-batch-card {
+            position:relative; display:flex; flex-direction:column; min-width:0; padding:var(--pt-space-1) 0 0; border:3px solid var(--pt-card-edge); border-radius:var(--pt-radius-xs);
+            background:var(--pt-card-gold); color:var(--pt-card-ink); box-shadow:0 1px 3px var(--pt-bg-scrim); line-height:1.2;
+            animation: pt-kleben .24s cubic-bezier(.2, .9, .3, 1) backwards;
+        }
+        .sbc-opt-karten > .sbc-opt-batch-card.silber { background:var(--pt-card-silver); }
+        .sbc-opt-karten > .sbc-opt-batch-card.bronze { background:var(--pt-card-bronze); }
+        .sbc-opt-karten > .sbc-opt-batch-card.schwarz { background:var(--pt-card-black); color:var(--pt-card-black-ink); }
+        .sbc-opt-karten > .sbc-opt-batch-card > span, .sbc-opt-karten > .sbc-opt-batch-card > .src.storage { display:block; min-width:0; padding:0 var(--pt-space-1-5); color:inherit; background:none; border-radius:0; font-size:var(--pt-type-meta); font-style:normal; font-weight:var(--pt-weight-regular); overflow:hidden; text-overflow:ellipsis; }
+        .sbc-opt-karten > .sbc-opt-batch-card > .r { font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-num); line-height:1; }
+        .sbc-opt-karten > .sbc-opt-batch-card > .n { font-family:var(--pt-font-display); font-weight:var(--pt-weight-bold); font-size:var(--pt-type-label); }
+        .sbc-opt-karten > .sbc-opt-batch-card > .untr { font-family:var(--pt-font-display); padding:0 0 0 var(--pt-space-1-5); letter-spacing:-.02em; }
+        .sbc-opt-karten > .sbc-opt-batch-card > .src:not(.storage) { font-weight:var(--pt-weight-bold); }
+        .sbc-opt-karten > .sbc-opt-batch-card > .rar { display:none; position:absolute; top:var(--pt-space-1); right:0; max-width:56%; padding-left:0; font-weight:var(--pt-weight-bold); }
+        .sbc-opt-karten > .sbc-opt-batch-card:is(.schwarz, .prot) > .rar { display:block; color:inherit; }
+        .sbc-opt-karten .rar small { display:none; }
+        .sbc-opt-karten .sbc-opt-spare { font-family:inherit; min-height:var(--pt-control-h); margin:auto 0 0; padding:0; border:none; border-top:1px solid currentColor; border-radius:0; color:inherit; font-size:var(--pt-type-label); font-weight:var(--pt-weight-semibold); }
+        .sbc-opt-karten .sbc-opt-spare:active { background:var(--pt-card-press); color:inherit; }
+        .sbc-opt-karten-sum { display:flex; flex-direction:column; align-items:center; justify-content:center; min-height:72px; border:1px dashed var(--pt-fg-muted); border-radius:var(--pt-radius-xs); color:var(--pt-fg-muted); font-size:var(--pt-type-meta); }
+        .sbc-opt-karten-sum b { font-family:var(--pt-font-display); font-size:var(--pt-type-title); line-height:1.1; color:var(--pt-fg-default); }
         /* Auswahl-Zeilen (Start, Packs) sind Listenzeilen, keine Kaesten */
         .sbc-opt-btn.ghost.sbc-opt-row7 { margin:0; padding:0; box-shadow:none; border-bottom:1px solid var(--pt-border-default); font-size:var(--pt-type-body); }
         .sbc-opt-btn.ghost.sbc-opt-row7.is-picked { padding:0 var(--pt-space-2-5); box-shadow:none; }
@@ -8732,18 +8833,94 @@
         .sbc-opt-toast { border-color:var(--pt-border-strong); }
         /* Unser Knopf an EAs Kachel steht auf EAs Grund - eigene Flaeche, damit er in beiden Ausgaben lesbar ist */
         .sbc-opt-tilebtn { background:var(--pt-bg-base); opacity:.9; }
-        /* Einstiegs-Knopf: Schild mit aufgeklebtem Sticker */
-        #sbc-opt-fab {
-            overflow:visible; border-radius:0; border-color:var(--pt-border-strong); padding:0 var(--pt-space-2); rotate:-2.5deg;
-            font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-num); line-height:1;
+        /* Einstiegs-Knopf (v6.71.0, Rasmus 27.12.: "nicht wirklich durchdacht"): EINE Spielerkarte in jedem Zustand -
+           Goldrahmen, Foto-Fenster im Gruen des Fotos (der Kopf steht frei darin, der Ring im Bild ist beschnitten),
+           darunter der Namensstreifen: PitTools bzw. das Kontextwort. Kein Schild dahinter, keine Schraeglage. */
+        #sbc-opt-fab, #sbc-opt-fab:hover {
+            flex-direction:column; justify-content:flex-end; gap:0; box-sizing:border-box; width:60px; min-width:0; height:76px; padding:0; overflow:visible;
+            border:2px solid var(--pt-card-edge); border-radius:var(--pt-radius-xs); background:var(--pt-card-gold); color:var(--pt-card-ink); box-shadow:var(--pt-shadow-2);
+            font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-body); line-height:1;
         }
-        #sbc-opt-fab::before {
-            content:''; position:absolute; left:var(--pt-space-1-5); top:-5px; width:48px; height:62px; box-sizing:border-box; rotate:-1.5deg;
-            border:3px solid var(--pt-card-edge); border-radius:var(--pt-radius-xs); background:var(--pt-card-gold); box-shadow:var(--pt-shadow-card);
-        }
-        #sbc-opt-fab img { position:relative; }
-        #sbc-opt-fab-word:not(:empty) { position:relative; padding:0 var(--pt-space-2) 0 var(--pt-space-1); }
+        #sbc-opt-fab::before { content:''; position:absolute; left:3px; right:3px; top:3px; height:47px; background:var(--pt-card-photo); }
+        #sbc-opt-fab img { position:absolute; left:50%; top:1px; width:52px; height:52px; margin-left:-26px; transform:none; clip-path:circle(45% at 50% 50%); }
+        #sbc-opt-fab-word, #sbc-opt-fab-word:not(:empty) { display:flex; align-items:center; justify-content:center; width:100%; height:22px; padding:0; }
+        #sbc-opt-fab-word:empty::before { content:'PitTools'; font-size:var(--pt-type-meta); }
         #sbc-opt-fab-n:not(:empty) { font-family:var(--pt-font-sans); font-style:normal; }
+        /* ------------------------------------------------------------------
+           TIEFE (v6.71.0, Rasmus 27.12.: "sehr flach und eindimensional ... ein
+           bisschen schattiert"). Farben unveraendert; dazu Licht von oben und
+           drei Ebenen: der Rasen (Grund), erhoehte Leisten, Schieber, Kacheln
+           und Knoepfe, vertiefte Mulden (Umschalter, Felder).
+           ------------------------------------------------------------------ */
+        #sbc-opt-panel { background:var(--pt-fill-field); }
+        #sbc-opt-panel[data-size-mode="breite"] { border-left:none; }
+        .sbc-opt-header { background:var(--pt-bg-bar); }
+        .sbc-opt-tabs { background:var(--pt-bg-bar); border-bottom:none; margin-bottom:var(--pt-space-2);
+            box-shadow: calc(-1 * var(--pt-gutter)) 0 0 0 var(--pt-bg-bar), var(--pt-gutter) 0 0 0 var(--pt-bg-bar), calc(-1 * var(--pt-gutter)) 0 0 0 transparent, var(--pt-drop-down); }
+        .sbc-opt-tab-btn { transition:color var(--pt-dur-base) ease; }
+        .sbc-opt-tab-btn.on::after { height:4px; border-radius:var(--pt-radius-full); background:var(--pt-accent); box-shadow:var(--pt-glow-tab); animation:pt-strich .28s cubic-bezier(.2, .8, .2, 1); }
+        #sbc-opt-panel #sbc-opt-foot { margin:0 calc(-1 * var(--pt-gutter)) 0; }
+        #sbc-opt-panel > #sbc-opt-foot { margin:0; }
+        #sbc-opt-actbar:not([hidden]) { border-top:none; background:var(--pt-fill-bar); box-shadow:var(--pt-drop-up); }
+        /* Umschalter: Mulde mit Schieber */
+        .sbc-opt-chips { padding:3px; gap:3px; border:none; border-radius:var(--pt-radius-md); background:var(--pt-bg-well); box-shadow:var(--pt-dent); }
+        .sbc-opt-chip { min-height:var(--pt-control-h); border-radius:var(--pt-radius-sm); transition:background var(--pt-dur-base) ease, color var(--pt-dur-base) ease; }
+        .sbc-opt-chip + .sbc-opt-chip { border-left:none; }
+        .sbc-opt-chip.on, .sbc-opt-chip.on:hover { background:var(--pt-fill-select); box-shadow:var(--pt-lift-select); animation:pt-schieber .2s cubic-bezier(.2, .8, .2, 1); }
+        /* Knoepfe: erhaben, beim Druecken eingedrueckt */
+        .sbc-opt-btn.primary:where(:not(.sbc-opt-rowbtn)), .sbc-opt-btn.danger, .sbc-opt-btn.plan, .sbc-opt-btn.blue, .sbc-opt-btn.ghost:where(:not(.sbc-opt-rowbtn)) { border-radius:var(--pt-radius-md); }
+        .sbc-opt-btn.primary:where(:not(.sbc-opt-rowbtn)):not(:disabled):not(.is-blocked) { background:var(--pt-fill-action); box-shadow:var(--pt-lift-action); }
+        .sbc-opt-btn.danger:not(:disabled) { background:var(--pt-fill-danger); box-shadow:var(--pt-lift-danger); }
+        .sbc-opt-btn.ghost:where(:not(.sbc-opt-rowbtn)):not(.sbc-opt-row7), .sbc-opt-btn.plan, .sbc-opt-btn.blue { background:var(--pt-fill-raised); color:var(--pt-fg-default); box-shadow:var(--pt-lift); }
+        .sbc-opt-btn.primary.is-blocked, .sbc-opt-btn.primary:where(:not(.sbc-opt-rowbtn)):disabled { background:var(--pt-bg-well); box-shadow:var(--pt-dent); }
+        .sbc-opt-btn:is(.primary, .danger, .ghost, .plan, .blue):where(:not(.sbc-opt-rowbtn, .sbc-opt-row7)):active:not(:disabled) { transform:translateY(1px) scale(.985); box-shadow:var(--pt-dent); }
+        #sbc-opt-act { position:relative; overflow:hidden; isolation:isolate; }
+        #sbc-opt-act:not(.is-blocked):not(:disabled)::before { content:''; position:absolute; top:0; bottom:0; left:0; width:40%; background:var(--pt-fill-sheen); transform:translateX(-120%) skewX(-18deg); animation:pt-glanz 1.1s .25s ease-out; pointer-events:none; z-index:-1; }
+        /* Abschnittslinie laeuft aus */
+        .sbc-opt-head, .sbc-opt-set7-title, .sbc-opt-plan-head { border-bottom:none; background:var(--pt-fill-line) 0 100% / 100% 2px no-repeat; padding-bottom:var(--pt-space-2); margin-bottom:var(--pt-space-2-5); }
+        /* Zeilen sind Kacheln */
+        #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"], #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"].is-picked,
+        #sbc-opt-panel[data-act7] #sbc-opt-hybrid-club-result > details[role="radio"], .sbc-opt-btn.ghost.sbc-opt-row7, .sbc-opt-btn.ghost.sbc-opt-row7.is-picked {
+            margin:0 0 var(--pt-space-2); padding:var(--pt-space-2-5) var(--pt-space-3); border-bottom:none; border-radius:var(--pt-radius-md);
+        }
+        #sbc-opt-panel[data-act7] :is(.sbc-opt-fb-row, #sbc-opt-hybrid-club-result > details)[role="radio"]:not(.is-picked), .sbc-opt-btn.ghost.sbc-opt-row7:not(.is-picked) { background:var(--pt-bg-tile); box-shadow:var(--pt-edge); }
+        #sbc-opt-panel[data-act7] .is-picked:where([role="radio"], .sbc-opt-row7) { background:var(--pt-fill-select); box-shadow:var(--pt-lift-select); }
+        #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"] { animation:pt-hoch .3s cubic-bezier(.2, .8, .2, 1) backwards; transition:box-shadow var(--pt-dur-base) ease; }
+        #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"]:nth-of-type(2n) { animation-delay:40ms; }
+        #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"]:nth-of-type(3n) { animation-delay:80ms; }
+        .sbc-opt-team { margin:0 0 var(--pt-space-2); padding:0 var(--pt-space-3); border-bottom:none; border-radius:var(--pt-radius-md); background:var(--pt-bg-tile); box-shadow:var(--pt-edge); }
+        .sbc-opt-solo { padding:var(--pt-space-4) var(--pt-space-3) var(--pt-space-3); border-radius:var(--pt-radius-md); background:var(--pt-bg-tile); box-shadow:var(--pt-edge); }
+        #sbc-opt-panel .sbc-opt-result.show:has(> .sbc-opt-solo) { margin-bottom:var(--pt-stack); }
+        .sbc-opt-solo { margin-bottom:var(--pt-space-2); }
+        .sbc-opt-sub, .sbc-opt-sub > summary, .sbc-opt-details-toggle, .sbc-opt-details-toggle > summary { border-radius:0; }
+        /* Felder und Schalter: vertieft */
+        #sbc-opt-panel input[type=number], #sbc-opt-panel input[type=text], #sbc-opt-panel select, #sbc-opt-panel .sbc-opt-body #sbc-opt-cmd7-q { border-color:transparent; border-radius:var(--pt-radius-sm); background-color:var(--pt-bg-well); box-shadow:var(--pt-dent); }
+        #sbc-opt-panel .sbc-opt-body #sbc-opt-cmd7-q { background-color:var(--pt-bg-bar); }
+        .sbc-opt-switch .track { border-radius:var(--pt-radius-full); background:var(--pt-bg-well); box-shadow:var(--pt-dent); }
+        .sbc-opt-switch .track::after { border-radius:var(--pt-radius-full); background:var(--pt-fill-select); box-shadow:var(--pt-lift-select); }
+        .sbc-opt-switch input:checked + .track { background:var(--pt-accent); }
+        .sbc-opt-switch input:checked + .track::after { background:var(--pt-fg-on-accent); }
+        .sbc-opt-gal-line .bar, .sbc-opt-bar { border-radius:var(--pt-radius-full); background:var(--pt-bg-well); box-shadow:var(--pt-dent); }
+        .sbc-opt-gal-line .fill, .sbc-opt-bar-fill { border-radius:var(--pt-radius-full); background:var(--pt-accent); }
+        /* Karten: Glanz, Schatten, heben sich unter der Maus */
+        .sbc-opt-stk:not(.leer) { box-shadow:var(--pt-lift-card); }
+        .sbc-opt-stk.leer, .sbc-opt-karten-sum { background:var(--pt-bg-well); }
+        .is-picked .sbc-opt-stk.leer { background:transparent; }
+        .sbc-opt-karten > .sbc-opt-batch-card { box-shadow:var(--pt-lift-card); transition:transform var(--pt-dur-base) var(--pt-ease-out); }
+        @media (hover: hover) { .sbc-opt-karten > .sbc-opt-batch-card:hover { transform:translateY(-3px) rotate(-1deg); } }
+        /* Ebenen, Freigabe, Meldungen */
+        .sbc-opt-set7-top, #sbc-opt-panel #sbc-opt-vorlagen .sbc-opt-vl-head { background:var(--pt-bg-bar); border-bottom:none;
+            box-shadow: calc(-1 * var(--pt-gutter)) 0 0 0 var(--pt-bg-bar), var(--pt-gutter) 0 0 0 var(--pt-bg-bar), calc(-1 * var(--pt-gutter)) 0 0 0 transparent, var(--pt-drop-down); }
+        #sbc-opt-panel #sbc-opt-vorlagen { background:transparent; }
+        .sbc-opt-confirm-facts > div:first-child { border-bottom:none; background:var(--pt-fill-line) 0 100% / 100% 2px no-repeat; }
+        .sbc-opt-toast, #sbc-opt-hallo7 { border-color:transparent; border-radius:var(--pt-radius-md); background:var(--pt-fill-raised); box-shadow:var(--pt-lift); }
+        #sbc-opt-progress, #sbc-opt-vl-topbar { border-bottom:none; background:var(--pt-fill-bar); box-shadow:var(--pt-shadow-2); }
+        #sbc-opt-fab, #sbc-opt-fab:hover { box-shadow:var(--pt-lift-card), var(--pt-shadow-2); }
+        #sbc-opt-fab::before { border-radius:var(--pt-radius-xs) var(--pt-radius-xs) 0 0; }
+        @keyframes pt-strich { from { transform:scaleX(.2); opacity:0; } to { transform:none; opacity:1; } }
+        @keyframes pt-schieber { from { transform:scale(.94); } to { transform:none; } }
+        @keyframes pt-glanz { from { transform:translateX(-120%) skewX(-18deg); } to { transform:translateX(320%) skewX(-18deg); } }
+        @keyframes pt-hoch { from { opacity:0; transform:translateY(10px); } to { opacity:1; transform:none; } }
         @keyframes pt-kleben { from { opacity:0; transform:translateY(-10px) rotate(7deg) scale(1.25); } to { opacity:1; transform:none; } }
         @keyframes pt-druck { from { clip-path:inset(0 100% 0 0); } to { clip-path:inset(0 0 0 0); } }
         @keyframes pt7-leiste { from { opacity:0; transform:translateY(-8px); } to { opacity:1; transform:none; } }
@@ -8757,6 +8934,10 @@
             #sbc-opt-panel.open { animation: none; }
             #sbc-opt-ctx-title { animation: none; }
             #sbc-opt-panel #sbc-opt-futbin-result .sbc-opt-stk:not(.leer) { animation: none; }
+            .sbc-opt-karten > .sbc-opt-batch-card { animation: none; }
+            .sbc-opt-tab-btn.on::after, .sbc-opt-chip.on, .sbc-opt-chip.on:hover, #sbc-opt-act:not(.is-blocked):not(:disabled)::before,
+            #sbc-opt-panel[data-act7] .sbc-opt-fb-row[role="radio"] { animation: none; }
+            .sbc-opt-karten > .sbc-opt-batch-card:hover { transform: none; }
             :root #sbc-opt-panel[data-size-mode].open { animation: none; }
             :root #sbc-opt-fab:active, :root #sbc-opt-size::before { transform: none; transition: none; }
             #sbc-opt-fab, .sbc-opt-btn, .sbc-opt-chip, .sbc-opt-queuerow,
@@ -16658,18 +16839,18 @@ const HybridSbcEa = (() => {
      * Reihe eines Kaders: eigene Karten (nach Rating) kleben, jede fehlende ist
      * ein leerer Platz. owned = Pool-Karte oder null je Spieler (matchOwned).
      */
-    function stickerRowHtml(players, owned, cls) {
+    function stickerRowHtml(players, owned, cls, label) {
         const list = players || [], have = [];
         list.forEach(function (pl, i) {
             const c = owned && owned[i];
             if (!c) return;
             const r = parseInt(c.rating, 10) || parseInt(pl && pl.rating, 10) || 0;
-            have.push({ r: r, kind: stickerKind(r, c.raw && c.raw.rareflag) });
+            have.push({ r: r, kind: stickerKind(r, c.raw && c.raw.rareflag != null ? c.raw.rareflag : c.rareflag) });
         });
         if (!list.length) return '';
         have.sort(function (a, b) { return b.r - a.r; });
         const miss = list.length - have.length;
-        return '<div class="sbc-opt-stickers' + (cls ? ' ' + cls : '') + '" role="img" aria-label="' + have.length + ' eigene, ' + miss + ' kaufen">' +
+        return '<div class="sbc-opt-stickers' + (cls ? ' ' + cls : '') + '" role="img" aria-label="' + (label || have.length + ' eigene, ' + miss + ' kaufen') + '">' +
             have.map(function (x, i) { return '<span class="sbc-opt-stk ' + x.kind + '" style="--i:' + i + '">' + (x.r || '') + '</span>'; }).join('') +
             '<span class="sbc-opt-stk leer"></span>'.repeat(miss) + '</div>';
     }
@@ -27361,11 +27542,11 @@ const HybridSbcEa = (() => {
         const nStorage = res.players.filter(p => p.isStorage).length;
         const wasteTxt = (typeof res.waste === 'number')
             ? ((res.waste >= 0 ? '+' : '') + res.waste.toFixed(2)) : '–';
-        html += '<div class="sbc-opt-summary">Team-OVR: <b>' + res.ovr + '</b>' +
-                (res.ovrExact != null ? ' <span class="sbc-opt-muted">(' + res.ovrExact.toFixed(2) + ')</span>' : '') +
+        html += (res.ovrExact != null ? '<div class="sbc-opt-solo"><span class="sbc-opt-team-ovr">' + res.ovrExact.toFixed(2).replace('.', ',') + '</span>' : '<div class="sbc-opt-solo">') +
+                '<div class="sbc-opt-summary">Team-OVR: <b>' + res.ovr + '</b>' +
                 (res.target ? ' / Ziel ' + res.target : '') +
                 ' · Überschuss: <b>' + wasteTxt + '</b>' +
-                (nStorage ? ' · Storage: <b>' + nStorage + '</b>' : '') + '</div>';
+                (nStorage ? ' · Storage: <b>' + nStorage + '</b>' : '') + '</div></div>';
         if (res.poolInfo) {
             html += '<div class="sbc-opt-dim sbc-opt-meta">Pool nach Filtern: ' + res.poolInfo.count +
                     ' Karten (' + res.poolInfo.min + '–' + res.poolInfo.max + ')</div>';
@@ -30413,26 +30594,31 @@ const HybridSbcEa = (() => {
             // ihr Name etwas, die Nummer nicht.
             const label = r.challengeName
                 ? escapeHtml(r.challengeName) : ('Team ' + (i + 1));
-            detailHtml += '<div class="sbc-opt-batch-round"><b>' + label + ':</b> OVR ' +
-                r.ovr + ' (' + r.ovrExact.toFixed(2) + ')' +
-                '<br><span class="sbc-opt-muted">Storage ' + nStore +
-                ' · unverkäuflich ' + nUntr +
-                (nProt ? ' · <span class="sbc-opt-batch-warn">geschützt ' + nProt + '</span>' : '') +
-                '</span><div class="sbc-opt-batch-cards">';
+            const warnN = (r.warnings || []).length;
+            // v6.71.0: je Team eine Zeile zum Aufklappen (das erste offen): Rating gross, zu als Sticker-Reihe, offen als Karten.
+            detailHtml += '<details class="sbc-opt-team" data-team="' + i + '"' + (i === 0 ? ' open' : '') + '><summary>' +
+                '<span class="sbc-opt-team-ovr">' + r.ovrExact.toFixed(2).replace('.', ',') + '</span>' +
+                '<span class="sbc-opt-team-txt"><b>' + label + ':</b> OVR ' + r.ovr +
+                (typeof r.waste === 'number' ? '<span class="mehr">Überschuss ' + r.waste.toFixed(2).replace('.', ',') + '</span>' : '') +
+                '<span class="mehr">unverkäuflich ' + nUntr +
+                (nProt ? ' · <span class="sbc-opt-batch-warn">geschützt ' + nProt + '</span>' : '') + '</span>' +
+                (warnN ? '<span class="sbc-opt-batch-warn">⚠ ' + warnN + (warnN === 1 ? ' Hinweis' : ' Hinweise') + '</span>' : '') + '</span>' +
+                stickerRowHtml(r.players, r.players, '', r.players.length + ' Karten') +
+                '</summary><div class="sbc-opt-batch-cards sbc-opt-karten">';
             for (const p of r.players.slice().sort((a, b) => b.rating - a.rating)) {
                 const prot = !!(p.groups && p.groups.indexOf(83) > -1);
-                detailHtml += '<div class="sbc-opt-batch-card' + (prot ? ' prot' : '') + '">' +
-                    '<span class="r">' + p.rating + '</span> ' + escapeHtml(displayName(p)) +
+                detailHtml += '<div class="sbc-opt-batch-card ' + stickerKind(p.rating, p.rareflag) + (prot ? ' prot' : '') + '">' +
+                    '<span class="r">' + p.rating + '</span> <span class="n">' + escapeHtml(displayName(p)) + '</span>' +
                     ' <span class="src' + (p.isStorage ? ' storage' : '') + '">' + (p.isStorage ? 'Storage' : 'Verein') + '</span>' +
-                    ' <span class="rar">' + escapeHtml(rarityLabel(p)) + '</span>' +
+                    ' <span class="rar">' + escapeHtml(rarityLabel(p)).replace(/( · .*)$/, '<small>$1</small>') + '</span>' +
                     (p.untradeable ? ' <span class="untr">unverkäuflich</span>' : '') +
                     (spare ? ' <button type="button" class="sbc-opt-spare" data-spare="' + escapeHtml(String(p.id)) + '" aria-label="Diese Karte schonen und neu planen">schonen</button>' : '') + '</div>';
             }
-            detailHtml += '</div>';
+            detailHtml += '<div class="sbc-opt-karten-sum"><span><b>' + nStore + '</b> Storage</span><span><b>' + (r.players.length - nStore) + '</b> Verein</span></div></div>';
             for (const w of (r.warnings || [])) {
                 detailHtml += '<span class="sbc-opt-batch-warn">⚠ ' + escapeHtml(w) + '</span><br>';
             }
-            detailHtml += '</div>';
+            detailHtml += '</details>';
         });
         return detailHtml;
     }
@@ -30460,8 +30646,8 @@ const HybridSbcEa = (() => {
             // irrefuehrende Zeile "0 SBC(s) geplant · Confidence 100%".
             html = '<div class="sbc-opt-batch-round sbc-opt-batch-bad"><b>Nichts geplant.</b></div>';
         } else {
-            html = '<div class="sbc-opt-batch-round"><b>' + plan.planned + noun +
-                '</b> · Confidence <b>' + pc.score + '%</b>' + srcInfo +
+            html = '<div class="sbc-opt-batch-round sbc-opt-plan-head' + (pc.errors || pc.hints ? ' warn' : '') + '"><b>' + plan.planned + noun +
+                '</b><span class="sep"> · </span>Confidence <b>' + pc.score + '%</b>' + srcInfo +
                 (parts.length ? ' — ' + parts.join(' + ') : '') + '</div>';
         }
         for (const l of pc.lines) {
@@ -30496,6 +30682,9 @@ const HybridSbcEa = (() => {
         ui.batchRun.textContent = 'Alle ' + plan.planned + ' eintragen + abgeben';
         if (ui.batchDetails) {
             const spared = plan.spared || [];
+            // v6.71.0: nach "schonen" bleiben die Teams offen, die offen waren; ein neuer Plan zeigt das erste.
+            const teamsOf = function () { return typeof ui.batchDetailBody.querySelectorAll === 'function' ? Array.from(ui.batchDetailBody.querySelectorAll('details[data-team]')) : []; };
+            const wereOpen = spared.length ? teamsOf().filter(d => d.open).map(d => d.getAttribute('data-team')) : [];
             ui.batchDetailBody.innerHTML = (spared.length
                 ? '<div class="sbc-opt-batch-round sbc-opt-batch-warn">Geschont (nicht verbaut): ' + spared.map(x => escapeHtml(x.label)).join(', ') +
                   ' <button type="button" class="sbc-opt-spare" data-spare-reset="1">alle wieder freigeben</button></div>' : '') +
@@ -30507,6 +30696,8 @@ const HybridSbcEa = (() => {
             }
             ui.batchDetailSummary.textContent = 'Teams im Detail (' + plan.planned + ')';
             ui.batchDetails.style.display = plan.planned ? 'block' : 'none';
+            ui.batchDetails.open = !!plan.planned;
+            if (wereOpen.length) teamsOf().forEach(d => { d.open = wereOpen.indexOf(d.getAttribute('data-team')) > -1; });
         }
     }
     /**

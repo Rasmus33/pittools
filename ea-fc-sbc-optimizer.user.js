@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         EA FC SBC Rating-Optimizer
 // @namespace    https://github.com/sbc-optimizer
-// @version      6.75.0
+// @version      6.76.0
 // @description  Optimiert SBC-Teams rein nach Rating (minimaler Rating-Waste, exakter Solver). Erkennt Ziel-OVR & Rarity-Vorgaben automatisch, bevorzugt Storage- und häufig vorhandene Karten, trägt das Team in die SBC-Auswahl ein.
 // @author       Rasmus Risse
 // @copyright    2026 Rasmus Risse
@@ -65,7 +65,7 @@
     // ========================================================================
     //  0. GLOBALE KONSTANTEN & ZUSTAND
     // ========================================================================
-    const VERSION = '6.75.0';
+    const VERSION = '6.76.0';
     // Web-App-Build, gegen den PitTools zuletzt geprueft wurde (v5.14.0,
     // docs/ea-bundle-baseline.json - ein Test haelt beide gleich). Liefert EA
     // ein anderes Bundle aus, zeigt die Panel-Debugzeile "EA-Bundle NEU":
@@ -9073,10 +9073,10 @@
         #sbc-opt-tab-kaufen[data-mode="gebote"] > #sbc-opt-buy-line { display:none; }
         /* Gebots-Helfer (v6.75.0): drei Kennzahlen, gewonnene Karten als Sticker, Aktionen als Kacheln */
         #sbc-opt-bid-card > .sbc-opt-head { background:none; margin:0 0 var(--pt-space-2); padding:0; font-family:var(--pt-font-sans); font-style:normal; font-weight:var(--pt-weight-regular); font-size:var(--pt-type-label); color:var(--pt-fg-muted); }
-        #sbc-opt-bid-bild .zahlen { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:var(--pt-space-2); }
-        #sbc-opt-bid-bild .zahlen > div { display:flex; flex-direction:column; gap:var(--pt-space-1); padding:var(--pt-space-3); border-radius:var(--pt-radius-md); background:var(--pt-bg-tile); box-shadow:var(--pt-edge); font-size:var(--pt-type-meta); color:var(--pt-fg-muted); }
-        #sbc-opt-bid-bild .zahlen b { font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-hero); line-height:1; color:var(--pt-fg-default); }
-        #sbc-opt-bid-bild .zahlen small { font-size:var(--pt-type-body); color:var(--pt-fg-muted); }
+        .sbc-opt-zahlen { display:grid; grid-template-columns:repeat(3, minmax(0, 1fr)); gap:var(--pt-space-2); }
+        .sbc-opt-zahlen > div { display:flex; flex-direction:column; gap:var(--pt-space-1); padding:var(--pt-space-3); border-radius:var(--pt-radius-md); background:var(--pt-bg-tile); box-shadow:var(--pt-edge); font-size:var(--pt-type-meta); color:var(--pt-fg-muted); }
+        .sbc-opt-zahlen b { font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-hero); line-height:1; color:var(--pt-fg-default); }
+        .sbc-opt-zahlen small { font-size:var(--pt-type-body); color:var(--pt-fg-muted); }
         #sbc-opt-bid-bild .stapel { display:flex; flex-wrap:wrap; gap:var(--pt-space-2) var(--pt-space-4); margin-top:var(--pt-space-3); }
         #sbc-opt-bid-bild .stapel > span { display:flex; align-items:center; gap:var(--pt-space-1-5); font-size:var(--pt-type-body); font-weight:var(--pt-weight-semibold); }
         #sbc-opt-bid-bild .stapel .sbc-opt-stk { flex:0 0 28px; max-width:28px; font-size:var(--pt-type-body); }
@@ -9127,6 +9127,38 @@
         .sbc-opt-vl-pausekopf > b { display:block; margin:var(--pt-space-1) 0; font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-hero); line-height:1; color:var(--pt-fg-default); }
         .sbc-opt-vl-pausekopf > span { font-weight:var(--pt-weight-semibold); }
         .sbc-opt-vl-pause .sbc-opt-vl-tools > :is(.primary, .danger) { flex-basis:100%; }
+        /* Ergebnisse der Werkzeuge (v6.76.0): Kennzahlen, Rating-Zeilen mit Sticker, Wahl-Zeilen, Spielfeld */
+        .sbc-opt-zahlen.klein { margin-bottom:var(--pt-space-2); }
+        .sbc-opt-zahlen.klein b { font-size:var(--pt-type-num); }
+        .sbc-opt-cv-score { display:flex; justify-content:space-between; align-items:baseline; gap:var(--pt-space-2); padding:var(--pt-space-1) 0; font-size:var(--pt-type-label); color:var(--pt-fg-muted); }
+        .sbc-opt-cv-score > b { font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-hero); line-height:1; color:var(--pt-fg-default); }
+        #sbc-opt-clubview-result > .sbc-opt-dim { margin-bottom:var(--pt-space-3); font-size:var(--pt-type-meta); }
+        .sbc-opt-cv-num > b { font-family:var(--pt-font-display); font-size:var(--pt-type-title); color:var(--pt-fg-default); }
+        .sbc-opt-cv-row.rating { grid-template-columns:28px minmax(0, 1fr); gap:0 var(--pt-space-3); }
+        .sbc-opt-cv-row.rating > .sbc-opt-stk { grid-row:1 / span 2; max-width:28px; font-size:var(--pt-type-body); }
+        .sbc-opt-cv-row.rating > .sbc-opt-bar { align-self:end; }
+        .sbc-opt-cv-row.rating > .sbc-opt-cv-num { grid-column:2; }
+        .sbc-opt-wahl { display:flex; align-items:center; gap:var(--pt-space-3); width:100%; min-height:56px; margin:0 0 var(--pt-space-2); padding:var(--pt-space-2) var(--pt-space-3); border:none; border-radius:var(--pt-radius-md); background:var(--pt-bg-tile); box-shadow:var(--pt-edge); color:var(--pt-fg-default); font-family:inherit; font-size:var(--pt-type-body); text-align:left; cursor:pointer; transition:transform var(--pt-dur-fast) ease; }
+        .sbc-opt-wahl.on { background:var(--pt-fill-select); box-shadow:var(--pt-lift-select); color:var(--pt-inv-fg); --pt-fg-muted:var(--pt-inv-muted); }
+        .sbc-opt-wahl:active { transform:scale(.98); }
+        .sbc-opt-wahl:focus-visible { outline:2px solid var(--pt-accent); outline-offset:2px; }
+        .sbc-opt-wahl > .sbc-opt-stk { flex:0 0 32px; max-width:32px; font-size:var(--pt-type-title); }
+        .sbc-opt-wahl > .n { flex:1 1 auto; min-width:0; }
+        .sbc-opt-wahl > .z { flex:0 0 auto; text-align:right; }
+        .sbc-opt-wahl b { font-family:var(--pt-font-display); font-weight:var(--pt-weight-bold); font-size:var(--pt-type-num); line-height:1.1; }
+        .sbc-opt-wahl small { display:block; font-size:var(--pt-type-meta); color:var(--pt-fg-muted); }
+        #sbc-opt-scorebuy-pp > b { color:var(--pt-fg-default); }
+        .sbc-opt-gt-team { display:flex; align-items:center; gap:var(--pt-space-3); margin:var(--pt-space-4) 0 var(--pt-space-2); font-size:var(--pt-type-label); color:var(--pt-fg-muted); line-height:1.35; }
+        .sbc-opt-gt-team > .ovr { font-family:var(--pt-font-display); font-style:italic; font-weight:var(--pt-weight-black); font-size:var(--pt-type-sum); line-height:.95; color:var(--pt-fg-default); }
+        .sbc-opt-gt-team b { font-size:var(--pt-type-title); color:var(--pt-fg-default); }
+        .sbc-opt-feld { display:flex; flex-direction:column; gap:var(--pt-space-2); padding:var(--pt-space-3) var(--pt-space-1); border-radius:var(--pt-radius-md); background:var(--pt-fill-field); box-shadow:var(--pt-dent); }
+        .sbc-opt-feld > div { display:flex; justify-content:space-evenly; }
+        .sbc-opt-feld > div > span { flex:0 1 84px; min-width:0; display:flex; flex-direction:column; align-items:center; text-align:center; font-size:var(--pt-type-meta); line-height:1.25; }
+        .sbc-opt-feld .sbc-opt-stk { flex:0 0 auto; width:30px; max-width:30px; font-size:var(--pt-type-title); }
+        .sbc-opt-feld b, .sbc-opt-feld small { display:block; max-width:100%; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; font-size:var(--pt-type-meta); }
+        .sbc-opt-feld b { margin-top:var(--pt-space-1); }
+        .sbc-opt-feld small { color:var(--pt-fg-muted); }
+        .sbc-opt-gt-liste > summary { display:flex; align-items:center; min-height:40px; font-size:var(--pt-type-label); color:var(--pt-fg-muted); cursor:pointer; }
         /* Karten: Glanz, Schatten, heben sich unter der Maus */
         .sbc-opt-stk:not(.leer) { box-shadow:var(--pt-lift-card); }
         .sbc-opt-stk.leer, .sbc-opt-karten-sum { background:var(--pt-bg-well); }
@@ -18604,7 +18636,7 @@ const HybridSbcEa = (() => {
     function bidBildHtml(s) {
         const n = v => (v == null ? '–' : String(Number(v) || 0));
         const by = s.byRating || {};
-        return '<div class="zahlen"><div><b>' + n(s.won) + '</b><span>gewonnen</span></div><div><b>' + n(s.open) + '</b><span>offene Gebote</span></div><div><b>' + n(s.total) + '<small>/50</small></b><span>Transferziele</span></div></div>' +
+        return '<div class="sbc-opt-zahlen"><div><b>' + n(s.won) + '</b><span>gewonnen</span></div><div><b>' + n(s.open) + '</b><span>offene Gebote</span></div><div><b>' + n(s.total) + '<small>/50</small></b><span>Transferziele</span></div></div>' +
             (s.won ? '<div class="stapel">' + Object.keys(by).map(Number).sort((a, b) => b - a).map(r => '<span><span class="sbc-opt-stk">' + r + '</span>× ' + by[r] + '</span>').join('') + '</div>' : '');
     }
     function renderBidCard() {
@@ -23462,8 +23494,9 @@ const HybridSbcEa = (() => {
             h += '<div class="sbc-opt-dim">Kein Marktpreis messbar' + (last.marketError ? ': ' + escapeHtml(last.marketError) : '') + '. Später „Item Score kaufen“ erneut tippen.</div>';
         } else {
             h += '<div class="sbc-opt-head"><span>Günstigste Ratings am Markt</span><span class="count">' + (function () { const d = new Date(last.marketAt); return 'Stand ' + String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'); })() + '</span></div>' +
-                last.market.map(x => '<button type="button" class="sbc-opt-btn ghost' + (x.rating === scoreSel.rating ? ' on' : '') + '" data-rating="' + x.rating + '" aria-pressed="' + (x.rating === scoreSel.rating) + '"><span>' +
-                    (x.rating === scoreSel.rating ? '● ' : '○ ') + x.rating + 'er · ' + fmt(x.live) + ' Coins · ' + scorePP(x.live, x.score) + ' Coins je Punkt · ' + (x.players != null ? x.players + ' Spieler' : '…') + '</span></button>').join('');
+                last.market.map(x => '<button type="button" class="sbc-opt-wahl' + (x.rating === scoreSel.rating ? ' on' : '') + '" data-rating="' + x.rating + '" aria-pressed="' + (x.rating === scoreSel.rating) + '">' +
+                    '<span class="sbc-opt-stk">' + x.rating + '</span><span class="n"><b>' + fmt(x.live) + ' Coins</b><small>' + (x.players != null ? x.players + ' Spieler' : '…') + '</small></span>' +
+                    '<span class="z"><b>' + scorePP(x.live, x.score) + '</b><small>Coins je Punkt</small></span></button>').join('');
             const row = scoreSelRow(last);
             h += scoreChips('sbc-opt-scorebuy-mode', 'Wie kaufen?', [{ v: 'bieten', t: 'Bieten' }, { v: 'kaufen', t: 'Sofortkauf' }], mode, 'data-mode');
             const max = scoreSel.max;
@@ -26177,20 +26210,18 @@ const HybridSbcEa = (() => {
         const fmt = n => Number(n).toLocaleString('de-DE');
         const s = ov.summary;
         const evos = STATE.evoRaws ? STATE.evoRaws.size : 0;
-        let h = '<div class="sbc-opt-stats sbc-opt-card">' +
-            '<div class="sbc-opt-stat"><span class="k">Spieler</span><b>' + fmt(s.total) + '</b></div>' +
-            '<div class="sbc-opt-stat"><span class="k">Verein / Storage</span><b>' + fmt(s.club) + ' / ' + fmt(s.storage) + '</b></div>' +
-            '<div class="sbc-opt-stat"><span class="k">Unverkäuflich</span><b>' + fmt(s.untradeable) + '</b></div>' +
-            '<div class="sbc-opt-stat"><span class="k">Specials</span><b>' + fmt(s.special) + '</b></div>' +
-            '<div class="sbc-opt-stat"><span class="k">Item Score gesamt</span><b>' + (s.scoreKnown ? fmt(s.score) : '–') + '</b></div>' +
-            '<div class="sbc-opt-stat"><span class="k">Gesperrt (PaleTools)</span><b>' + fmt(s.locked) + '</b></div></div>' +
+        // v6.76.0: sechs Kennzahlen als Kacheln, Ratings als Sticker mit Balken
+        const zahl = (v, k) => '<div><b>' + v + '</b><span>' + k + '</span></div>';
+        let h = '<div class="sbc-opt-zahlen klein">' + zahl(fmt(s.total), 'Spieler') + zahl(fmt(s.club), 'im Verein') + zahl(fmt(s.storage), 'im Storage') +
+            zahl(fmt(s.untradeable), 'unverkäuflich') + zahl(fmt(s.special), 'Specials') + zahl(fmt(s.locked), 'gesperrt') + '</div>' +
+            '<div class="sbc-opt-cv-score"><span>Item Score gesamt</span><b>' + (s.scoreKnown ? fmt(s.score) : '–') + '</b></div>' +
             '<div class="sbc-opt-dim">SBC-Pool ohne Evos' + (evos ? ' (' + evos + ' Evos separat)' : '') + ' und ohne Leihspieler. Item Score = Galerie-/Streamlined-Punkte der Karte' +
             (s.scoreKnown < s.total ? ', bei ' + fmt(s.total - s.scoreKnown) + ' Karten unbekannt' : '') + '.</div>' +
             '<label class="sbc-opt-chiplabel">Bestand</label><div class="sbc-opt-chips" id="sbc-opt-cv-source">' +
             [['all', 'Alle'], ['club', 'Verein'], ['storage', 'Storage']].map(x => '<button type="button" class="sbc-opt-chip' + (clubViewState.source === x[0] ? ' on' : '') + '" data-src="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>' +
             '<label class="sbc-opt-chiplabel">Aufteilung</label><div class="sbc-opt-chips sbc-opt-chips-sm" id="sbc-opt-cv-tab">' +
             [['rating', 'Rating'], ['rarity', 'Seltenheit'], ['league', 'Liga'], ['nation', 'Nation'], ['team', 'Verein']].map(x => '<button type="button" class="sbc-opt-chip' + (clubViewState.tab === x[0] ? ' on' : '') + '" data-tab-cv="' + x[0] + '">' + x[1] + '</button>').join('') + '</div>';
-        const row = (label, g, max) => '<div class="sbc-opt-cv-row"><div class="sbc-opt-cv-label">' + escapeHtml(label) + '</div>' +
+        const row = (label, g, max) => '<div class="sbc-opt-cv-row' + (g.level ? ' rating' : '') + '">' + (g.level ? '<span class="sbc-opt-stk ' + stickerKind(g.key, 0) + '">' + escapeHtml(label) + '</span>' : '<div class="sbc-opt-cv-label">' + escapeHtml(label) + '</div>') +
             '<div class="sbc-opt-bar"><div class="sbc-opt-bar-fill" style="width:' + Math.max(2, Math.round(100 * g.count / Math.max(1, max))) + '%"></div></div>' +
             '<div class="sbc-opt-cv-num"><b>' + fmt(g.count) + '</b>' + (g.storage && clubViewState.source === 'all' ? ' <span class="sbc-opt-muted">(' + g.storage + ' Storage)</span>' : '') +
             (s.scoreKnown ? ' · Score ' + fmt(g.score) : '') + '</div></div>';
@@ -26199,7 +26230,7 @@ const HybridSbcEa = (() => {
             ov.levels.forEach(l => {
                 if (!l.count) return;
                 const rows = ov.ratings.filter(g => g.level === l.level), max = Math.max.apply(null, rows.map(g => g.count));
-                h += '<div class="sbc-opt-group-title">' + lvName[l.level] + ' · ' + fmt(l.count) + ' Karten' + (s.scoreKnown ? ' · Score ' + fmt(l.score) : '') + '</div>';
+                h += '<div class="sbc-opt-head"><span>' + lvName[l.level] + '</span><span class="count">' + fmt(l.count) + ' Karten' + (s.scoreKnown ? ' · Score ' + fmt(l.score) : '') + '</span></div>';
                 rows.forEach(g => { h += row(String(g.key), g, max); });
             });
         } else {
@@ -26296,7 +26327,7 @@ const HybridSbcEa = (() => {
                 id: raw.id || raw.itemId, def: def, person: raw.assetId || def, rating: Number(raw.rating) || 0,
                 name: (ent && entityName(ent)) || resolvePlayerName(raw), positions: pos,
                 club: Number(raw.teamid != null ? raw.teamid : raw.teamId) || 0, league: Number(raw.leagueId) || 0, nation: Number(raw.nation) || 0,
-                evo: isEvolution(raw), ent: ent, meta: {}
+                evo: isEvolution(raw), rareflag: raw.rareflag, ent: ent, meta: {}
             });
         });
         return out;
@@ -26502,6 +26533,16 @@ const HybridSbcEa = (() => {
     }
     function gauntletBackBtn() { return '<button type="button" class="sbc-opt-btn ghost" id="sbc-opt-gt-back">Zurück zu den Einstellungen</button>'; }
     function wireGauntletBack() { const b = ui.gauntletResult && ui.gauntletResult.querySelector('#sbc-opt-gt-back'); if (b) b.addEventListener('click', onGauntletOpenClick); }
+    /** v6.76.0 (rein): Aufstellung als Spielfeld - Reihen Sturm bis Tor, je Spieler Sticker, Name und Meta. slots = EAs Positions-IDs (0 Tor, 1-8 Abwehr, 9-11 DM, 12-16 MF, 17-19 OM, 20-27 Sturm; hohe ID = links). */
+    function gauntletFeldHtml(slots, team, metaOf) {
+        const rows = [[20, 27], [17, 19], [12, 16], [9, 11], [1, 8], [0, 0]].map(r => slots.map((pos, i) => ({ pos: Number(pos), i: i })).filter(x => x.pos >= r[0] && x.pos <= r[1]).sort((a, b) => (b.pos - a.pos) || (a.i - b.i)));
+        // kurze Namen ganz, sonst der Nachname ("Jr." und Kuerzel nie allein)
+        const kurz = n => { const w = String(n).trim().split(/\s+/); return String(n).length <= 12 ? String(n) : w.slice(w[w.length - 1].length <= 3 ? -2 : -1).join(' '); };
+        return '<div class="sbc-opt-feld">' + rows.filter(r => r.length).map(r => '<div>' + r.map(x => {
+            const p = team[x.i];
+            return p ? '<span><span class="sbc-opt-stk ' + stickerKind(p.rating, p.rareflag != null ? p.rareflag : 0) + '">' + escapeHtml(String(p.rating)) + '</span><b>' + escapeHtml(kurz(p.name)) + '</b><small>' + escapeHtml(Gauntlet.posName(x.pos) + ' ' + metaOf(p, x.pos)) + '</small></span>' : '';
+        }).join('') + '</div>').join('') + '</div>';
+    }
     function renderGauntletVariants() {
         const L = gauntletState.last;
         if (!L) return;
@@ -26510,16 +26551,17 @@ const HybridSbcEa = (() => {
                 tipHtml('Wert = Chemie × Gewicht + Ø Meta-Rating. „Team übernehmen“ hält ein Team fest und plant die übrigen neu.', 'Varianten') + '</span></div>' +
                 (L.chemKind === 'simple' ? warnHtml('EAs Chemie-Rechner war nicht erreichbar - Chemie nach klassischem Modell geschätzt.') : '');
         res.variants.forEach((v, vi) => {
-            h += '<details class="sbc-opt-details-toggle"' + (vi === 0 ? ' open' : '') + '><summary><b>Variante ' + (vi + 1) + '</b> · Summe ' + gauntletFmt(v.total, 1) + '</summary>';
+            h += '<details class="sbc-opt-details-toggle sbc-opt-gt-variante"' + (vi === 0 ? ' open' : '') + '><summary><b>Variante ' + (vi + 1) + '</b> · Summe ' + gauntletFmt(v.total, 1) + '</summary>';
+            const metaText = (p, pos) => { const g = Gauntlet.generalPos(pos), m = Gauntlet.metaAt(p, g); return (m != null ? gauntletFmt(m, 1) : '–') + ((p.metaFallback || []).indexOf(g) >= 0 ? '*' : ''); };
             v.teams.forEach((team, t) => {
                 const s = v.scores[t];
-                h += '<div class="sbc-opt-fb-meta sbc-opt-mt15"><b>Team ' + (t + 1) + '</b> · ' + gauntletFmt(s.score, 1) + ' (Chemie ' + s.chem + ' · Meta Ø ' + gauntletFmt(s.avgMeta, 1) + ')</div>';
+                h += '<div class="sbc-opt-gt-team"><span class="ovr">' + gauntletFmt(s.score, 1) + '</span><span><b>Team ' + (t + 1) + '</b><br>Chemie ' + s.chem + ' · Meta Ø ' + gauntletFmt(s.avgMeta, 1) + '</span></div>' +
+                     gauntletFeldHtml(f.slots, team, metaText) + '<details class="sbc-opt-gt-liste"><summary>Alle elf mit Chemie</summary>';
                 team.forEach((p, i) => {
-                    const pos = f.slots[i], m = Gauntlet.metaAt(p, Gauntlet.generalPos(pos));
-                    const ch = s.perSlot ? s.perSlot[i] : null;
-                    h += '<div>' + escapeHtml(Gauntlet.posName(pos)) + ' · ' + escapeHtml(p.name) + ' <span class="sbc-opt-muted">(' + p.rating + (p.evo ? ', Evo' : '') + ')</span> · Meta ' +
-                         (m != null ? gauntletFmt(m, 1) : '–') + ((p.metaFallback || []).indexOf(Gauntlet.generalPos(pos)) >= 0 ? '*' : '') + (ch != null ? ' · Chemie ' + ch : '') + '</div>';
+                    const pos = f.slots[i], ch = s.perSlot ? s.perSlot[i] : null;
+                    h += '<div class="sbc-opt-zug"><span class="sbc-opt-stk ' + stickerKind(p.rating, p.rareflag != null ? p.rareflag : 0) + '">' + p.rating + '</span><span class="n">' + escapeHtml(p.name) + ' <span class="sbc-opt-dim">' + escapeHtml(Gauntlet.posName(pos)) + (p.evo ? ' · Evo' : '') + '</span></span><span class="z">Meta ' + metaText(p, pos) + (ch != null ? '<br>Chemie ' + ch : '') + '</span></div>';
                 });
+                h += '</details>';
                 const bench = (v.bench && v.bench[t]) || [];
                 if (bench.length) h += '<div class="sbc-opt-dim">Bank-Vorschlag (wird mitgesperrt): ' + bench.map(p => escapeHtml(p.name) + ' ' + p.rating).join(', ') + '</div>';
                 h += '<div class="sbc-opt-inline sbc-opt-mt1"><button type="button" class="sbc-opt-btn ghost sbc-opt-m0" data-gt-take="' + vi + ':' + t + '">Team ' + (t + 1) + ' übernehmen, Rest neu planen</button>' +
